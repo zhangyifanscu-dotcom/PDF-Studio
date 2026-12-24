@@ -1,0 +1,20 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.idea/
+.vscode/
+
+# 构建中间产物与安装包产物：每次由 installer/build_installer.ps1 重新生成，不提交。
+build/
+dist/
+*.spec
+# 例外：PyInstaller 的打包配置是源文件，需要纳入版本控制。
+!installer/pdf_studio.spec
+
+# 运行时数据（上传 / 输出 / OCR 任务 / AI 设置与 API Key / 更新缓存）
+data/
+.coverage
+htmlcov/

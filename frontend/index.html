@@ -1,0 +1,1542 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#0e1a2f">
+  <title>PDF Studio · 全能 PDF 转换与阅读器</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%236786ff'/%3E%3Cstop offset='1' stop-color='%232fc8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='17' fill='url(%23g)'/%3E%3Cpath d='M22 15h15l9 9v25H22z' fill='white' fill-opacity='.96'/%3E%3Cpath d='M37 15v10h9' fill='none' stroke='%234160f5' stroke-width='2.5'/%3E%3Cpath d='M28 34h12M28 40h8' stroke='%234160f5' stroke-linecap='round' stroke-width='2.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="主导航与引擎状态">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 48 48" role="img">
+            <defs>
+              <linearGradient id="brandFill" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#7a96ff"/>
+                <stop offset="1" stop-color="#2dd4c4"/>
+              </linearGradient>
+            </defs>
+            <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#brandFill)"/>
+            <path d="M15 11.5h12.2L34 18.2V36a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2V13.5a2 2 0 0 1 2-2Z" fill="#fff" fill-opacity=".96"/>
+            <path d="M27 11.5v7h7" fill="none" stroke="#455ff0" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M18.5 25h11M18.5 30.2h7.5" stroke="#455ff0" stroke-width="2.2" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-copy">
+          <div class="brand-name">PDF Studio</div>
+          <div class="brand-tag">全能 PDF 工作台</div>
+        </div>
+      </div>
+
+      <div class="nav-caption">工作台</div>
+      <nav class="nav" aria-label="功能导航">
+        <button class="nav-item active" type="button" data-page="reader">
+          <svg class="icon" aria-hidden="true"><use href="#i-reader"></use></svg>
+          <span class="nav-label">PDF 阅读器</span>
+          <span class="nav-marker"></span>
+        </button>
+        <button class="nav-item" type="button" data-page="word">
+          <svg class="icon" aria-hidden="true"><use href="#i-word"></use></svg>
+          <span class="nav-label">Word 互转</span>
+          <span class="nav-marker"></span>
+        </button>
+        <button class="nav-item" type="button" data-page="ppt">
+          <svg class="icon" aria-hidden="true"><use href="#i-slides"></use></svg>
+          <span class="nav-label">PPT 互转</span>
+          <span class="nav-marker"></span>
+        </button>
+        <button class="nav-item" type="button" data-page="images">
+          <svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg>
+          <span class="nav-label">图片合 PDF</span>
+          <span class="nav-marker"></span>
+        </button>
+        <button class="nav-item" type="button" data-page="long">
+          <svg class="icon" aria-hidden="true"><use href="#i-long"></use></svg>
+          <span class="nav-label">PDF 转长图</span>
+          <span class="nav-marker"></span>
+        </button>
+        <button class="nav-item" type="button" data-page="ocr">
+          <svg class="icon" aria-hidden="true"><use href="#i-ocr"></use></svg>
+          <span class="nav-label">OCR 识别</span>
+          <span class="nav-marker"></span>
+        </button>
+        <button class="nav-item" type="button" data-page="history">
+          <svg class="icon" aria-hidden="true"><use href="#i-history"></use></svg>
+          <span class="nav-label">转换记录</span>
+          <span class="nav-marker"></span>
+        </button>
+        <button class="nav-item" type="button" data-page="about">
+          <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+          <span class="nav-label">关于软件</span>
+          <span class="nav-update-dot hidden" id="navUpdateDot" aria-hidden="true"></span>
+          <span class="nav-marker"></span>
+        </button>
+      </nav>
+
+      <div class="sidebar-spacer"></div>
+
+      <button class="ai-entry" id="aiSettingsBtn" type="button" title="打开 AI 助手设置">
+        <span class="ai-entry-icon"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg></span>
+        <span class="ai-entry-copy"><b>AI 设置</b><small id="aiEntryStatus">读取配置中…</small></span>
+        <svg class="icon ai-entry-chevron" aria-hidden="true"><use href="#i-chev-right"></use></svg>
+      </button>
+
+      <section class="engine-card" aria-label="本机办公引擎状态">
+        <div class="engine-head">
+          <div class="engine-heading">
+            <span class="engine-live" aria-hidden="true"></span>
+            <span>本机办公引擎</span>
+          </div>
+          <button class="icon-btn icon-btn-sm engine-refresh" id="engineRefreshBtn" type="button" title="重新检测办公引擎" aria-label="重新检测办公引擎">
+            <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
+          </button>
+        </div>
+        <div class="engine-list" id="engineList" aria-live="polite">
+          <div class="engine-row is-loading"><span class="engine-dot"></span><span class="engine-name">Microsoft Office</span><span class="engine-state">检测中</span></div>
+          <div class="engine-row is-loading"><span class="engine-dot"></span><span class="engine-name">WPS Office</span><span class="engine-state">检测中</span></div>
+          <div class="engine-row is-loading"><span class="engine-dot"></span><span class="engine-name">LibreOffice</span><span class="engine-state">检测中</span></div>
+        </div>
+        <p class="engine-note" id="engineNote">正在检测本机 Word / PPT 转换能力…</p>
+      </section>
+      <div class="sidebar-foot">
+        <svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg>
+        <span>100% 本地离线处理</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-heading">
+          <button class="icon-btn mobile-menu-btn" id="mobileMenuBtn" type="button" aria-label="打开导航">
+            <svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg>
+          </button>
+          <div>
+            <h1 id="pageTitle">PDF 阅读器</h1>
+            <p id="pageSubtitle">离线高清渲染 · 阅读、搜索与快捷转换一步到位</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <div class="local-chip" title="所有文件只在本机处理，不会上传到云端">
+            <svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg>
+            <span>文件仅在本机处理</span>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="openOutputDirBtn" type="button" title="在资源管理器中打开输出目录">
+            <svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg>
+            <span>输出目录</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="content" id="content">
+        <!-- ============================================================ -->
+        <!-- PDF 阅读器 -->
+        <!-- ============================================================ -->
+        <section class="page page-reader active" id="page-reader" data-page="reader">
+          <div class="reader-empty" id="readerEmpty">
+            <div class="empty-illustration" aria-hidden="true">
+              <div class="float-chip chip-one"><svg class="icon"><use href="#i-search"></use></svg><span>全文搜索</span></div>
+              <div class="float-chip chip-two"><svg class="icon"><use href="#i-sparkles"></use></svg><span>快捷转换</span></div>
+              <div class="doc-sheet sheet-back"></div>
+              <div class="doc-sheet sheet-mid"></div>
+              <div class="doc-sheet sheet-front">
+                <div class="sheet-top"><span class="sheet-pill">PDF</span><i></i><i></i><i></i></div>
+                <div class="sheet-title"></div>
+                <div class="sheet-line wide"></div>
+                <div class="sheet-line"></div>
+                <div class="sheet-line short"></div>
+                <div class="sheet-figure"><span></span></div>
+                <div class="sheet-line wide"></div>
+                <div class="sheet-line"></div>
+              </div>
+              <div class="float-badge badge-page"><b>1</b><span>/ 24</span></div>
+            </div>
+            <span class="eyebrow">BUILT-IN OFFLINE READER</span>
+            <h2>打开 PDF，开始沉浸式阅读</h2>
+            <p class="empty-desc">内置 PyMuPDF 高清渲染引擎，中文排版精准呈现。缩略图、目录大纲、全文搜索高亮与快捷转换，都在一个窗口里完成。</p>
+            <div class="empty-actions">
+              <button class="btn btn-primary btn-lg" id="readerOpenBtn" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg>
+                <span>选择 PDF 文件</span>
+              </button>
+              <span class="drag-hint">或将 PDF 拖到此区域</span>
+            </div>
+            <div class="reader-feature-strip">
+              <div class="feature-cell"><span class="feature-icon blue"><svg class="icon"><use href="#i-grid"></use></svg></span><div><b>缩略图导航</b><small>快速定位目标页面</small></div></div>
+              <div class="feature-cell"><span class="feature-icon teal"><svg class="icon"><use href="#i-list"></use></svg></span><div><b>目录大纲</b><small>章节结构一目了然</small></div></div>
+              <div class="feature-cell"><span class="feature-icon amber"><svg class="icon"><use href="#i-search"></use></svg></span><div><b>全文搜索</b><small>命中位置黄色高亮</small></div></div>
+            </div>
+          </div>
+
+          <div class="reader-drop-overlay hidden" id="readerDropOverlay" aria-hidden="true">
+            <div class="drop-overlay-inner">
+              <span class="drop-overlay-icon"><svg class="icon"><use href="#i-upload"></use></svg></span>
+              <b>松开以打开这份 PDF</b>
+              <span>将在内置阅读器中加载，不会上传到任何地方</span>
+            </div>
+          </div>
+
+          <div class="reader-shell hidden" id="readerWork">
+            <div class="reader-top">
+              <div class="doc-identity">
+                <div class="file-badge pdf-badge">PDF</div>
+                <div class="doc-meta">
+                  <div class="doc-name" id="readerDocName" title="">—</div>
+                  <div class="doc-stats" id="readerDocStats">—</div>
+                </div>
+              </div>
+              <div class="reader-top-actions">
+                <button class="btn btn-ghost btn-sm" id="readerOpenAnotherBtn" type="button">
+                  <svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg><span>打开其他 PDF</span>
+                </button>
+                <button class="btn btn-ai btn-sm" id="aiDrawerToggle" type="button" aria-expanded="false" title="打开 AI 助手（总结 / 问答 / OCR）">
+                  <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg><span>AI 助手</span>
+                </button>
+                <div class="quick-convert" aria-label="当前文档快捷转换">
+                  <span class="quick-label">快捷转换</span>
+                  <button class="btn btn-soft btn-sm" type="button" data-quick-convert="word">
+                    <svg class="icon" aria-hidden="true"><use href="#i-word"></use></svg><span>转 Word</span>
+                  </button>
+                  <button class="btn btn-soft btn-sm" type="button" data-quick-convert="ppt">
+                    <svg class="icon" aria-hidden="true"><use href="#i-slides"></use></svg><span>转 PPT</span>
+                  </button>
+                  <button class="btn btn-soft btn-sm" type="button" data-quick-convert="long">
+                    <svg class="icon" aria-hidden="true"><use href="#i-long"></use></svg><span>转长图</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="reader-toolbar" role="toolbar" aria-label="阅读器工具栏">
+              <div class="tool-group" aria-label="缩放">
+                <button class="icon-btn" id="zoomOutBtn" type="button" title="缩小（Ctrl + -）" aria-label="缩小">
+                  <svg class="icon" aria-hidden="true"><use href="#i-minus"></use></svg>
+                </button>
+                <button class="zoom-value" id="zoomValueBtn" type="button" title="点击恢复 100%">100%</button>
+                <button class="icon-btn" id="zoomInBtn" type="button" title="放大（Ctrl + +）" aria-label="放大">
+                  <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+                </button>
+                <button class="icon-btn" id="fitWidthBtn" type="button" title="适应宽度" aria-label="适应宽度">
+                  <svg class="icon" aria-hidden="true"><use href="#i-fit-width"></use></svg>
+                </button>
+                <button class="icon-btn" id="fitPageBtn" type="button" title="适应整页" aria-label="适应整页">
+                  <svg class="icon" aria-hidden="true"><use href="#i-fit-page"></use></svg>
+                </button>
+              </div>
+              <div class="tool-group page-nav" aria-label="翻页">
+                <button class="icon-btn" id="prevPageBtn" type="button" title="上一页（←）" aria-label="上一页">
+                  <svg class="icon" aria-hidden="true"><use href="#i-chev-left"></use></svg>
+                </button>
+                <input class="page-input" id="pageInput" type="number" min="1" value="1" aria-label="当前页码" inputmode="numeric">
+                <span class="page-total">/ <span id="pageTotal">0</span></span>
+                <button class="icon-btn" id="nextPageBtn" type="button" title="下一页（→）" aria-label="下一页">
+                  <svg class="icon" aria-hidden="true"><use href="#i-chev-right"></use></svg>
+                </button>
+              </div>
+              <div class="tool-group" aria-label="旋转页面">
+                <button class="icon-btn" id="rotateLeftBtn" type="button" title="向左旋转 90°" aria-label="向左旋转">
+                  <svg class="icon" aria-hidden="true"><use href="#i-rotate-left"></use></svg>
+                </button>
+                <button class="icon-btn" id="rotateRightBtn" type="button" title="向右旋转 90°" aria-label="向右旋转">
+                  <svg class="icon" aria-hidden="true"><use href="#i-rotate-right"></use></svg>
+                </button>
+              </div>
+              <div class="tool-group bg-group" role="group" aria-label="阅读背景">
+                <button class="bg-swatch swatch-paper active" type="button" data-reader-theme="paper" title="白纸背景" aria-label="白纸背景"></button>
+                <button class="bg-swatch swatch-eye" type="button" data-reader-theme="eye" title="护眼背景" aria-label="护眼背景"></button>
+                <button class="bg-swatch swatch-dark" type="button" data-reader-theme="dark" title="暗色背景" aria-label="暗色背景"></button>
+              </div>
+              <div class="search-box">
+                <svg class="icon search-icon" aria-hidden="true"><use href="#i-search"></use></svg>
+                <input id="searchInput" type="search" placeholder="全文搜索，回车跳转" autocomplete="off" spellcheck="false" aria-label="在文档中全文搜索">
+                <button class="search-clear icon-btn icon-btn-sm hidden" id="searchClearBtn" type="button" title="清除搜索" aria-label="清除搜索">
+                  <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+                </button>
+                <button class="search-enter" id="searchGoBtn" type="button" title="执行搜索（Enter）">↵</button>
+              </div>
+            </div>
+
+            <div class="reader-body">
+              <aside class="reader-side" aria-label="文档导航">
+                <div class="side-tabs" role="tablist" aria-label="导航面板">
+                  <button class="side-tab active" type="button" role="tab" aria-selected="true" data-side-tab="thumbs">
+                    <svg class="icon" aria-hidden="true"><use href="#i-grid"></use></svg><span>缩略图</span>
+                  </button>
+                  <button class="side-tab" type="button" role="tab" aria-selected="false" data-side-tab="outline">
+                    <svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg><span>目录</span>
+                  </button>
+                  <button class="side-tab" type="button" role="tab" aria-selected="false" data-side-tab="search">
+                    <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg><span>搜索</span>
+                    <span class="count-badge hidden" id="searchCountBadge">0</span>
+                  </button>
+                </div>
+                <div class="side-panels">
+                  <div class="side-panel active" id="side-thumbs" data-side-panel="thumbs" role="tabpanel">
+                    <div class="thumb-list" id="thumbList"></div>
+                  </div>
+                  <div class="side-panel" id="side-outline" data-side-panel="outline" role="tabpanel">
+                    <div class="outline-list" id="outlineList"></div>
+                  </div>
+                  <div class="side-panel" id="side-search" data-side-panel="search" role="tabpanel">
+                    <div class="search-summary" id="searchSummary">输入关键词并按回车，开始全文搜索。</div>
+                    <div class="search-results" id="searchResults"></div>
+                  </div>
+                </div>
+              </aside>
+
+              <div class="reader-viewport reader-theme-paper" id="readerViewport" tabindex="0" aria-label="PDF 页面视图">
+                <div class="stage-wrap" id="stageWrap">
+                  <div class="page-stage" id="pageStage">
+                    <img id="pageImage" alt="PDF 当前页" draggable="false">
+                    <div class="highlight-layer" id="highlightLayer" aria-hidden="true"></div>
+                  </div>
+                </div>
+                <div class="page-loading hidden" id="pageLoading">
+                  <span class="spinner spinner-dark"></span><span>正在渲染页面…</span>
+                </div>
+                <div class="page-error hidden" id="pageError">
+                  <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+                  <b>页面渲染失败</b>
+                  <span id="pageErrorText">请尝试重新载入文档</span>
+                  <button class="btn btn-soft btn-sm" id="pageRetryBtn" type="button"><svg class="icon"><use href="#i-refresh"></use></svg>重试</button>
+                </div>
+              </div>
+
+              <aside class="ai-drawer" id="aiDrawer" aria-label="AI 助手" aria-hidden="true">
+                <div class="ai-drawer-head">
+                  <div class="ai-drawer-title">
+                    <span class="ai-drawer-logo"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg></span>
+                    <div><b>AI 助手</b><small id="aiDrawerProvider">正在读取配置…</small></div>
+                  </div>
+                  <div class="ai-drawer-head-actions">
+                    <button class="icon-btn icon-btn-sm" id="aiDrawerSettingsBtn" type="button" title="AI 设置" aria-label="AI 设置"><svg class="icon" aria-hidden="true"><use href="#i-settings"></use></svg></button>
+                    <button class="icon-btn icon-btn-sm" id="aiDrawerCloseBtn" type="button" title="收起 AI 助手" aria-label="收起 AI 助手"><svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg></button>
+                  </div>
+                </div>
+                <div class="ai-config-banner hidden" id="aiConfigBanner">
+                  <svg class="icon" aria-hidden="true"><use href="#i-alert"></use></svg>
+                  <div><b>尚未配置 API Key</b><small>请先完成 AI 设置后再开始总结或问答。</small></div>
+                  <button class="btn btn-soft btn-sm" id="aiBannerSettingsBtn" type="button">去设置</button>
+                </div>
+                <div class="ai-tabs" role="tablist" aria-label="AI 助手功能">
+                  <button class="ai-tab active" type="button" role="tab" aria-selected="true" data-ai-tab="summary">文档总结</button>
+                  <button class="ai-tab" type="button" role="tab" aria-selected="false" data-ai-tab="chat">文档问答</button>
+                  <button class="ai-tab" type="button" role="tab" aria-selected="false" data-ai-tab="ocr">OCR 识别</button>
+                </div>
+                <div class="ai-panels">
+                  <section class="ai-panel active" data-ai-panel="summary" role="tabpanel">
+                    <div class="ai-form-row">
+                      <label class="ai-field"><span>总结风格</span>
+                        <select class="select ai-select" id="aiSummaryMode">
+                          <option value="summary">核心速览</option>
+                          <option value="outline">章节大纲</option>
+                          <option value="contract">合同审查</option>
+                          <option value="paper">论文精读</option>
+                        </select>
+                      </label>
+                      <label class="ai-field"><span>页码范围</span>
+                        <input class="input ai-input" id="aiSummaryRange" type="text" placeholder="全部" autocomplete="off">
+                      </label>
+                    </div>
+                    <input class="input ai-input ai-custom-prompt" id="aiCustomPrompt" type="text" placeholder="补充要求（可选），如：重点关注付款与违约责任" autocomplete="off">
+                    <div class="ai-action-row">
+                      <button class="btn btn-primary btn-sm" id="aiSummarizeBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg><span>开始总结</span></button>
+                      <button class="btn btn-ghost btn-sm hidden" id="aiSummaryStopBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-stop"></use></svg><span>停止</span></button>
+                      <span class="ai-hint-inline">引用 [第N页] 可点击跳转</span>
+                    </div>
+                    <div class="ai-status hidden" id="aiSummaryStatus"><span class="ai-spinner"></span><span id="aiSummaryStatusText">准备中…</span></div>
+                    <div class="ai-meta hidden" id="aiSummaryMeta"></div>
+                    <div class="ai-result-wrap">
+                      <div class="ai-markdown" id="aiSummaryOutput"><div class="ai-placeholder">选择风格与页码范围，点击“开始总结”。<br>长文档会自动按页分段提炼，再汇总为完整总结。</div></div>
+                    </div>
+                    <div class="ai-result-actions hidden" id="aiSummaryActions">
+                      <button class="btn btn-ghost btn-sm" id="aiSummaryCopyBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制</span></button>
+                      <button class="btn btn-ghost btn-sm" id="aiSummaryExportMdBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg><span>导出 Markdown</span></button>
+                      <button class="btn btn-ghost btn-sm" id="aiSummaryExportDocxBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-word"></use></svg><span>导出 Word</span></button>
+                    </div>
+                  </section>
+
+                  <section class="ai-panel" data-ai-panel="chat" role="tabpanel">
+                    <div class="ai-chat-scroll" id="aiChatScroll">
+                      <div id="aiChatMessages"><div class="ai-placeholder">围绕当前 PDF 提问。<br>长文档会按问题相关性选取页码片段并附上摘要，回答中的 [第N页] 可点击跳转。</div></div>
+                    </div>
+                    <div class="ai-chat-input-row">
+                      <textarea class="ai-chat-input" id="aiChatInput" rows="2" placeholder="例如：合同的付款期限和违约责任是什么？" aria-label="输入问题"></textarea>
+                      <button class="btn btn-primary btn-sm ai-chat-send" id="aiChatSendBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg><span>发送</span></button>
+                    </div>
+                    <div class="ai-chat-foot">
+                      <span class="ai-hint-inline">Enter 发送 · Shift+Enter 换行</span>
+                      <div class="ai-chat-tools">
+                        <button class="btn btn-ghost btn-sm hidden" id="aiChatStopBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-stop"></use></svg><span>停止</span></button>
+                        <button class="btn btn-ghost btn-sm" id="aiChatClearBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>清空</span></button>
+                        <button class="btn btn-ghost btn-sm" id="aiChatExportMdBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg><span>Markdown</span></button>
+                        <button class="btn btn-ghost btn-sm" id="aiChatExportDocxBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-word"></use></svg><span>Word</span></button>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section class="ai-panel" data-ai-panel="ocr" role="tabpanel">
+                    <div class="ai-ocr-head">
+                      <div><b>本地 RapidOCR</b><small>识别当前页或整份 PDF，不上传图片与文字。</small></div>
+                      <span class="local-mini"><i></i>本地</span>
+                    </div>
+                    <div class="ai-ocr-actions">
+                      <button class="btn btn-soft btn-sm" id="aiOcrCurrentBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-ocr"></use></svg><span>识别当前页</span></button>
+                      <button class="btn btn-soft btn-sm" id="aiOcrFullBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg><span>识别全文</span></button>
+                    </div>
+                    <div class="ai-status hidden" id="aiOcrStatus"><span class="ai-spinner"></span><span id="aiOcrStatusText">准备中…</span></div>
+                    <div class="ai-ocr-result" id="aiOcrResult"><div class="ai-placeholder compact">选择识别范围后开始。结果可复制、导出 TXT / Markdown / Word，或一键生成可搜索双层 PDF。</div></div>
+                    <div class="ai-ocr-result-actions hidden" id="aiOcrResultActions">
+                      <button class="btn btn-ghost btn-sm" id="aiOcrCopyBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制</span></button>
+                      <button class="btn btn-ghost btn-sm" id="aiOcrExportTxtBtn" type="button"><span>TXT</span></button>
+                      <button class="btn btn-ghost btn-sm" id="aiOcrExportMdBtn" type="button"><span>Markdown</span></button>
+                      <button class="btn btn-ghost btn-sm" id="aiOcrExportDocxBtn" type="button"><span>Word</span></button>
+                      <button class="btn btn-ai btn-sm ai-ocr-pdf-btn" id="aiOcrPdfBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-reader"></use></svg><span>生成可搜索双层 PDF</span></button>
+                    </div>
+                  </section>
+                </div>
+              </aside>
+            </div>
+
+            <div class="reader-statusbar">
+              <span class="status-left"><i class="status-dot"></i><span id="readerEngineHint">PyMuPDF 离线渲染引擎</span></span>
+              <span class="status-tip">← / → 翻页 · 黄色框为全文搜索命中位置</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- Word 互转 -->
+        <!-- ============================================================ -->
+        <section class="page" id="page-word" data-page="word">
+          <div class="direction-tabs" role="tablist" aria-label="Word 转换方向">
+            <button class="direction-tab active" type="button" role="tab" aria-selected="true" data-word-dir="word2pdf">
+              <span class="dir-icon dir-word">W</span>
+              <span class="dir-copy"><b>Word → PDF</b><small>DOC / DOCX 转为固定版式 PDF</small></span>
+              <svg class="icon dir-arrow" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+              <span class="dir-target">PDF</span>
+            </button>
+            <button class="direction-tab" type="button" role="tab" aria-selected="false" data-word-dir="pdf2word">
+              <span class="dir-icon dir-pdf">PDF</span>
+              <span class="dir-copy"><b>PDF → Word</b><small>将 PDF 还原为可编辑的 DOCX 文档</small></span>
+              <svg class="icon dir-arrow" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+              <span class="dir-target dir-word-lite">W</span>
+            </button>
+          </div>
+
+          <div class="work-grid">
+            <section class="card upload-card">
+              <div class="card-head">
+                <span class="step-badge">01</span>
+                <div><h3 id="wordUploadTitle">选择 Word 文档</h3><p id="wordUploadHint">拖入文件，或点击选择 .doc / .docx 文件</p></div>
+              </div>
+              <div class="dropzone" id="wordDropzone" data-dropzone="word" tabindex="0" role="button" aria-label="选择 Word 文档">
+                <span class="drop-icon"><svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg></span>
+                <div class="drop-copy"><b id="wordDropTitle">拖拽 Word 文档到这里</b><span id="wordDropSub">支持 .doc、.docx，单个文件最大 300 MB</span></div>
+                <button class="btn btn-soft" id="wordChooseBtn" type="button">选择文件</button>
+              </div>
+              <div class="selected-file hidden" id="wordFileCard">
+                <span class="selected-file-icon" id="wordFileIcon"><svg class="icon"><use href="#i-word"></use></svg></span>
+                <span class="selected-file-copy"><b id="wordFileName">—</b><small id="wordFileSize">—</small></span>
+                <button class="icon-btn icon-btn-sm" id="wordFileRemoveBtn" type="button" title="移除文件" aria-label="移除文件"><svg class="icon"><use href="#i-x"></use></svg></button>
+              </div>
+              <div class="card-foot-note"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg><span>仅在本机处理，适合合同、报告等敏感文档</span></div>
+            </section>
+
+            <aside class="card settings-card">
+              <div class="card-head">
+                <span class="step-badge">02</span>
+                <div><h3 id="wordSettingsTitle">转换设置</h3><p id="wordSettingsHint">使用本机 Office 引擎，兼容中文路径</p></div>
+              </div>
+              <div class="option-block" id="wordEngineBlock">
+                <div class="label-row"><span class="field-label">转换引擎</span><span class="auto-pill"><i></i>自动选择</span></div>
+                <div class="engine-route" id="wordEngineRoute">
+                  <div class="route-step"><span class="route-index">1</span><b>Microsoft Word</b><small>COM 原生转换</small></div>
+                  <div class="route-step"><span class="route-index">2</span><b>WPS 文字</b><small>自动回退</small></div>
+                  <div class="route-step"><span class="route-index">3</span><b>LibreOffice</b><small>Headless 回退</small></div>
+                </div>
+                <p class="field-help" id="wordEngineHelp">正在读取本机引擎状态…</p>
+              </div>
+              <div class="option-block hidden" id="wordRangeBlock">
+                <label class="field-label" for="wordPageRange">页码范围 <span class="optional">可选</span></label>
+                <input class="input" id="wordPageRange" type="text" placeholder="全部页面，例如 1-3,5" autocomplete="off">
+                <p class="field-help">留空表示转换全部页面；支持逗号分隔与连续区间，如 1-3,5。</p>
+                <div class="info-tile">
+                  <span class="info-tile-icon"><svg class="icon"><use href="#i-sparkles"></use></svg></span>
+                  <div><b>还原可编辑内容</b><small>基于 pdf2docx 识别段落、表格与图片；扫描件 PDF 需要先做 OCR。</small></div>
+                </div>
+              </div>
+              <div class="option-block hidden" id="wordEngineStatic">
+                <div class="info-tile">
+                  <span class="info-tile-icon"><svg class="icon"><use href="#i-sparkles"></use></svg></span>
+                  <div><b>还原可编辑内容</b><small>基于 pdf2docx 识别段落、表格与图片；扫描件 PDF 需要先做 OCR。</small></div>
+                </div>
+              </div>
+              <button class="btn btn-primary btn-block btn-lg" id="wordConvertBtn" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
+                <span id="wordConvertLabel">开始转换为 PDF</span>
+              </button>
+              <div class="privacy-line"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg><span>100% 本地处理 · 文件不会离开此电脑</span></div>
+            </aside>
+          </div>
+          <div class="result-area" id="wordResult"></div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- PPT 互转 -->
+        <!-- ============================================================ -->
+        <section class="page" id="page-ppt" data-page="ppt">
+          <div class="direction-tabs" role="tablist" aria-label="PPT 转换方向">
+            <button class="direction-tab active" type="button" role="tab" aria-selected="true" data-ppt-dir="ppt2pdf">
+              <span class="dir-icon dir-ppt">P</span>
+              <span class="dir-copy"><b>PPT → PDF</b><small>PPT / PPTX 转为便于分享的 PDF</small></span>
+              <svg class="icon dir-arrow" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+              <span class="dir-target">PDF</span>
+            </button>
+            <button class="direction-tab" type="button" role="tab" aria-selected="false" data-ppt-dir="pdf2ppt">
+              <span class="dir-icon dir-pdf">PDF</span>
+              <span class="dir-copy"><b>PDF → PPT</b><small>高保真或可编辑，两种模式自由选择</small></span>
+              <svg class="icon dir-arrow" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+              <span class="dir-target dir-ppt-lite">P</span>
+            </button>
+          </div>
+
+          <div class="work-grid">
+            <section class="card upload-card">
+              <div class="card-head">
+                <span class="step-badge">01</span>
+                <div><h3 id="pptUploadTitle">选择 PowerPoint 演示文稿</h3><p id="pptUploadHint">拖入文件，或点击选择 .ppt / .pptx 文件</p></div>
+              </div>
+              <div class="dropzone" id="pptDropzone" data-dropzone="ppt" tabindex="0" role="button" aria-label="选择 PPT 文件">
+                <span class="drop-icon ppt-tone"><svg class="icon" aria-hidden="true"><use href="#i-slides"></use></svg></span>
+                <div class="drop-copy"><b id="pptDropTitle">拖拽 PPT 文件到这里</b><span id="pptDropSub">支持 .ppt、.pptx，单个文件最大 300 MB</span></div>
+                <button class="btn btn-soft" id="pptChooseBtn" type="button">选择文件</button>
+              </div>
+              <div class="selected-file hidden" id="pptFileCard">
+                <span class="selected-file-icon ppt-file-icon" id="pptFileIcon"><svg class="icon"><use href="#i-slides"></use></svg></span>
+                <span class="selected-file-copy"><b id="pptFileName">—</b><small id="pptFileSize">—</small></span>
+                <button class="icon-btn icon-btn-sm" id="pptFileRemoveBtn" type="button" title="移除文件" aria-label="移除文件"><svg class="icon"><use href="#i-x"></use></svg></button>
+              </div>
+              <div class="card-foot-note"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg><span>WPS 演示 / PowerPoint 均在本机完成转换</span></div>
+            </section>
+
+            <aside class="card settings-card">
+              <div class="card-head">
+                <span class="step-badge">02</span>
+                <div><h3 id="pptSettingsTitle">转换设置</h3><p id="pptSettingsHint">使用本机 Office 引擎，兼容中文路径</p></div>
+              </div>
+              <div class="option-block" id="pptEngineBlock">
+                <div class="label-row"><span class="field-label">转换引擎</span><span class="auto-pill"><i></i>自动选择</span></div>
+                <div class="engine-route" id="pptEngineRoute">
+                  <div class="route-step"><span class="route-index">1</span><b>Microsoft PowerPoint</b><small>COM 原生转换</small></div>
+                  <div class="route-step"><span class="route-index">2</span><b>WPS 演示</b><small>自动回退</small></div>
+                  <div class="route-step"><span class="route-index">3</span><b>LibreOffice</b><small>Headless 回退</small></div>
+                </div>
+                <p class="field-help" id="pptEngineHelp">正在读取本机引擎状态…</p>
+              </div>
+              <div class="hidden" id="pptPdfOptions">
+                <div class="option-block">
+                  <div class="label-row"><span class="field-label">转换模式</span><span class="optional">可随时切换</span></div>
+                  <div class="mode-options">
+                    <label class="mode-card active">
+                      <input type="radio" name="pptMode" value="visual" checked>
+                      <span class="mode-radio"></span>
+                      <span class="mode-copy"><b>高保真模式</b><small>逐页高清渲染为图片，100% 保留字体、图表与版面</small></span>
+                      <span class="mode-tag">推荐</span>
+                    </label>
+                    <label class="mode-card">
+                      <input type="radio" name="pptMode" value="editable">
+                      <span class="mode-radio"></span>
+                      <span class="mode-copy"><b>可编辑模式</b><small>重建文本块与图片为 PowerPoint 对象，方便二次修改</small></span>
+                    </label>
+                  </div>
+                </div>
+                <div class="option-block">
+                  <label class="field-label" for="pptPageRange">页码范围 <span class="optional">可选</span></label>
+                  <input class="input" id="pptPageRange" type="text" placeholder="全部页面，例如 1-3,5" autocomplete="off">
+                  <p class="field-help">留空表示全部页面；支持逗号分隔与连续区间。</p>
+                </div>
+              </div>
+              <div class="option-block hidden" id="pptEngineStatic">
+                <div class="info-tile">
+                  <span class="info-tile-icon"><svg class="icon"><use href="#i-sparkles"></use></svg></span>
+                  <div><b>两种输出模式</b><small>高保真完整保留版式；可编辑模式可修改文本、替换图片。</small></div>
+                </div>
+              </div>
+              <button class="btn btn-primary btn-block btn-lg" id="pptConvertBtn" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
+                <span id="pptConvertLabel">开始转换为 PDF</span>
+              </button>
+              <div class="privacy-line"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg><span>100% 本地处理 · 文件不会离开此电脑</span></div>
+            </aside>
+          </div>
+          <div class="result-area" id="pptResult"></div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- 图片合 PDF -->
+        <!-- ============================================================ -->
+        <section class="page" id="page-images" data-page="images">
+          <div class="images-layout">
+            <section class="card images-main">
+              <div class="card-head spread">
+                <div class="head-inline">
+                  <span class="step-badge">01</span>
+                  <div><h3>添加与排列图片</h3><p>支持 JPG / PNG / WebP / BMP / TIFF / GIF，自动处理透明通道与 EXIF 方向</p></div>
+                </div>
+                <div class="head-actions">
+                  <span class="count-pill" id="imageCountBadge">0 张</span>
+                  <button class="btn btn-ghost btn-sm" id="imagesClearBtn" type="button" disabled>
+                    <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>清空</span>
+                  </button>
+                </div>
+              </div>
+              <div class="dropzone dropzone-compact" id="imagesDropzone" data-dropzone="images" tabindex="0" role="button" aria-label="选择多张图片">
+                <span class="drop-icon"><svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg></span>
+                <div class="drop-copy"><b>把多张图片拖到这里</b><span>支持不同格式混排，按下方顺序合并为 PDF</span></div>
+                <button class="btn btn-soft" id="imagesChooseBtn" type="button">选择图片</button>
+              </div>
+              <div class="image-empty" id="imagesEmpty">
+                <span class="image-empty-art"><svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg></span>
+                <b>还没有添加图片</b>
+                <span>添加后可拖拽卡片调整顺序，第一张就是 PDF 的第 1 页</span>
+              </div>
+              <div class="image-grid hidden" id="imageGrid"></div>
+              <div class="reorder-hint hidden" id="imagesReorderHint">
+                <svg class="icon" aria-hidden="true"><use href="#i-grip"></use></svg>
+                <span>按住任意图片卡片拖拽排序，也可以使用卡片上的上移 / 下移按钮；删除后其余图片自动向前补齐。</span>
+              </div>
+            </section>
+
+            <aside class="card settings-card images-settings">
+              <div class="card-head">
+                <span class="step-badge">02</span>
+                <div><h3>页面与输出</h3><p>设置页面尺寸和留白，为每张图片自动排版</p></div>
+              </div>
+              <div class="option-block">
+                <span class="field-label">页面尺寸</span>
+                <div class="size-options" id="imagesPageModeGroup">
+                  <label class="size-card active" data-size-mode="original">
+                    <input type="radio" name="imagesPageMode" value="original" checked>
+                    <span class="size-preview original"><i></i></span>
+                    <span class="size-copy"><b>原图尺寸</b><small>跟随每张图片宽高比</small></span>
+                  </label>
+                  <label class="size-card" data-size-mode="a4-portrait">
+                    <input type="radio" name="imagesPageMode" value="a4" data-orientation="portrait">
+                    <span class="size-preview portrait"><i></i></span>
+                    <span class="size-copy"><b>A4 竖版</b><small>210 × 297 mm</small></span>
+                  </label>
+                  <label class="size-card" data-size-mode="a4-landscape">
+                    <input type="radio" name="imagesPageMode" value="a4" data-orientation="landscape">
+                    <span class="size-preview landscape"><i></i></span>
+                    <span class="size-copy"><b>A4 横版</b><small>297 × 210 mm</small></span>
+                  </label>
+                </div>
+              </div>
+              <div class="option-block" id="imagesMarginBlock">
+                <label class="field-label" for="imagesMargin">页边距 <span class="optional">A4 模式生效</span></label>
+                <div class="input-suffix-group">
+                  <input class="input" id="imagesMargin" type="number" min="0" max="80" step="1" value="10" disabled>
+                  <select class="select" id="imagesMarginUnit" disabled aria-label="边距单位">
+                    <option value="mm">毫米 mm</option>
+                    <option value="px">像素 px</option>
+                  </select>
+                </div>
+                <p class="field-help">四周留白，图片等比缩放后居中放置，不裁剪原图内容。</p>
+              </div>
+              <div class="summary-box">
+                <div class="summary-row"><span>图片数量</span><b id="imagesSummaryCount">0 张</b></div>
+                <div class="summary-row"><span>页面规格</span><b id="imagesSummaryMode">原图尺寸</b></div>
+                <div class="summary-row"><span>合并顺序</span><b id="imagesSummaryOrder">按当前网格顺序</b></div>
+                <div class="summary-note"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><span>透明背景会合成白底，动图取第一帧；EXIF 方向自动校正。</span></div>
+              </div>
+              <button class="btn btn-primary btn-block btn-lg" id="imagesConvertBtn" type="button" disabled>
+                <svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg>
+                <span>合成 PDF</span>
+              </button>
+              <div class="privacy-line"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg><span>只在本机处理 · 支持一次添加多张图片</span></div>
+            </aside>
+          </div>
+          <div class="result-area" id="imagesResult"></div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- PDF 转长图 -->
+        <!-- ============================================================ -->
+        <section class="page" id="page-long" data-page="long">
+          <div class="long-layout">
+            <div class="long-left">
+              <section class="card">
+                <div class="card-head">
+                  <span class="step-badge">01</span>
+                  <div><h3>选择 PDF 文档</h3><p>将 PDF 页面依次导出为一张长图，或按页打包</p></div>
+                </div>
+                <div class="dropzone dropzone-compact" id="longDropzone" data-dropzone="long" tabindex="0" role="button" aria-label="选择 PDF 文件">
+                  <span class="drop-icon"><svg class="icon" aria-hidden="true"><use href="#i-reader"></use></svg></span>
+                  <div class="drop-copy"><b>拖拽 PDF 到这里</b><span>支持中文文件名，单个文件最大 300 MB</span></div>
+                  <button class="btn btn-soft" id="longChooseBtn" type="button">选择 PDF</button>
+                </div>
+                <div class="selected-file hidden" id="longFileCard">
+                  <span class="selected-file-icon pdf-file-icon"><svg class="icon"><use href="#i-reader"></use></svg></span>
+                  <span class="selected-file-copy"><b id="longFileName">—</b><small id="longFileSize">—</small></span>
+                  <button class="icon-btn icon-btn-sm" id="longFileRemoveBtn" type="button" title="移除文件" aria-label="移除文件"><svg class="icon"><use href="#i-x"></use></svg></button>
+                </div>
+              </section>
+
+              <section class="card">
+                <div class="card-head">
+                  <span class="step-badge">02</span>
+                  <div><h3>长图导出设置</h3><p>右侧实时预览输出效果，超长图自动保护</p></div>
+                </div>
+                <div class="form-grid">
+                  <div class="option-block">
+                    <span class="field-label">清晰度 DPI</span>
+                    <div class="segmented" id="longDpiGroup" role="radiogroup" aria-label="清晰度 DPI">
+                      <label><input type="radio" name="longDpi" value="100"><span>100</span></label>
+                      <label><input type="radio" name="longDpi" value="150" checked><span>150</span></label>
+                      <label><input type="radio" name="longDpi" value="200"><span>200</span></label>
+                      <label><input type="radio" name="longDpi" value="300"><span>300</span></label>
+                    </div>
+                  </div>
+                  <div class="option-block">
+                    <label class="field-label" for="longPageRange">页码范围 <span class="optional">可选</span></label>
+                    <input class="input" id="longPageRange" type="text" placeholder="全部，例如 1-3,5" autocomplete="off">
+                  </div>
+                  <div class="option-block span-2">
+                    <span class="field-label">输出模式</span>
+                    <div class="mode-options two-col" id="longModeGroup">
+                      <label class="mode-card active">
+                        <input type="radio" name="longMode" value="long" checked>
+                        <span class="mode-radio"></span>
+                        <span class="mode-copy"><b>单张长图</b><small>将所选页面竖向拼接成一张 JPG，适合分享与存档</small></span>
+                        <span class="mode-tag">默认</span>
+                      </label>
+                      <label class="mode-card">
+                        <input type="radio" name="longMode" value="pages">
+                        <span class="mode-radio"></span>
+                        <span class="mode-copy"><b>逐页打包 ZIP</b><small>每页导出为独立 JPG，再打包为一个 ZIP 下载</small></span>
+                      </label>
+                    </div>
+                  </div>
+                  <div class="option-block span-2" id="longStrategyBlock">
+                    <span class="field-label">超长图保护策略</span>
+                    <div class="mode-options two-col" id="longStrategyGroup">
+                      <label class="mode-card active">
+                        <input type="radio" name="longStrategy" value="downscale" checked>
+                        <span class="mode-radio"></span>
+                        <span class="mode-copy"><b>自动等比降采样</b><small>超出单边 65,535px 或内存保护线时，缩小为一张安全尺寸的长图</small></span>
+                      </label>
+                      <label class="mode-card">
+                        <input type="radio" name="longStrategy" value="split">
+                        <span class="mode-radio"></span>
+                        <span class="mode-copy"><b>分段打包 ZIP</b><small>按页面边界拆分为多张长图，保持原始清晰度并打包下载</small></span>
+                      </label>
+                    </div>
+                    <p class="field-help">达到限制时会在结果中明确说明采用了哪种保护方式；逐页模式也会保护单张 JPG 的尺寸。</p>
+                  </div>
+                  <div class="option-block">
+                    <label class="field-label" for="longGap">页间距 <span class="unit-inline">px</span></label>
+                    <input class="input" id="longGap" type="number" min="0" max="200" step="1" value="16">
+                  </div>
+                  <div class="option-block">
+                    <label class="field-label" for="longQuality">JPG 质量 <span class="range-value" id="longQualityValue">90</span></label>
+                    <input class="range" id="longQuality" type="range" min="60" max="95" step="1" value="90">
+                    <div class="range-scale"><span>体积更小</span><span>画质更好</span></div>
+                  </div>
+                  <div class="option-block">
+                    <label class="field-label" for="longBg">背景色</label>
+                    <div class="color-field">
+                      <input type="color" id="longBg" value="#ffffff" aria-label="背景色">
+                      <input class="input mono" id="longBgHex" type="text" value="#FFFFFF" maxlength="7" spellcheck="false" aria-label="背景色十六进制值">
+                    </div>
+                  </div>
+                  <div class="option-block">
+                    <label class="field-label" for="longSep">分隔线颜色</label>
+                    <div class="color-field">
+                      <input type="color" id="longSep" value="#d9dee8" aria-label="分隔线颜色">
+                      <input class="input mono" id="longSepHex" type="text" value="#D9DEE8" maxlength="7" spellcheck="false" aria-label="分隔线十六进制值">
+                    </div>
+                  </div>
+                </div>
+                <button class="btn btn-primary btn-block btn-lg" id="longConvertBtn" type="button" disabled>
+                  <svg class="icon" aria-hidden="true"><use href="#i-long"></use></svg>
+                  <span>生成长图</span>
+                </button>
+                <div class="privacy-line"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg><span>本地高清渲染 · 大图保护避免卡顿与内存溢出</span></div>
+              </section>
+            </div>
+
+            <aside class="long-right">
+              <section class="card preview-card" id="longPreviewCard">
+                <div class="card-head">
+                  <span class="step-badge accent">03</span>
+                  <div><h3>输出预览</h3><p>生成后可查看缩略图、规格与保护提示</p></div>
+                </div>
+                <div class="preview-empty" id="longPreviewEmpty">
+                  <div class="preview-empty-art" aria-hidden="true">
+                    <div class="mini-long">
+                      <span class="mini-page p1"></span>
+                      <span class="mini-page p2"></span>
+                      <span class="mini-page p3"></span>
+                    </div>
+                    <span class="mini-download"><svg class="icon"><use href="#i-download"></use></svg></span>
+                  </div>
+                  <b>长图预览会显示在这里</b>
+                  <span>选择 PDF 并设置导出参数，点击“生成长图”后即可查看缩略图与下载按钮。</span>
+                  <ul class="preview-tips">
+                    <li><i></i>DPI 100 / 150 / 200 / 300 可选</li>
+                    <li><i></i>单边 65,535px 上限，自动保护</li>
+                    <li><i></i>支持逐页导出并打包 ZIP</li>
+                  </ul>
+                </div>
+                <div class="preview-result hidden" id="longPreviewResult"></div>
+              </section>
+              <div class="long-side-note">
+                <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+                <p><b>关于超长图：</b>JPG 规范单边最大 65,535px。为了让超大文档也能稳定导出，PDF Studio 同时限制画布总像素；超过阈值时，会按你选择的策略自动降采样或分段打包，并在结果中告知。</p>
+              </div>
+            </aside>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- OCR 识别 -->
+        <!-- ============================================================ -->
+        <section class="page" id="page-ocr" data-page="ocr">
+          <div class="ocr-intro card">
+            <div class="ocr-intro-copy">
+              <span class="ocr-intro-icon"><svg class="icon" aria-hidden="true"><use href="#i-ocr"></use></svg></span>
+              <div>
+                <h3>本地离线 OCR，让扫描件也能搜索与复制</h3>
+                <p>基于 RapidOCR（ONNX Runtime），首次识别时才加载模型；支持扫描版 PDF 与多张图片。可提取文字并导出，也可生成带不可见文字层的可搜索双层 PDF。</p>
+              </div>
+            </div>
+            <span class="ocr-offline-pill"><i></i>离线识别 · 文件不出本机</span>
+          </div>
+
+          <div class="ocr-mode-tabs" role="tablist" aria-label="OCR 输出方式">
+            <button class="ocr-mode-tab active" type="button" role="tab" aria-selected="true" data-ocr-mode="text">
+              <span class="ocr-mode-icon text"><svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg></span>
+              <span class="ocr-mode-copy"><b>提取文字</b><small>预览每页识别结果，复制或导出 TXT / Markdown / Word</small></span>
+              <span class="ocr-mode-check"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg></span>
+            </button>
+            <button class="ocr-mode-tab" type="button" role="tab" aria-selected="false" data-ocr-mode="searchable">
+              <span class="ocr-mode-icon pdf"><svg class="icon" aria-hidden="true"><use href="#i-reader"></use></svg></span>
+              <span class="ocr-mode-copy"><b>生成可搜索双层 PDF</b><small>保留原始页面外观，叠加不可见文字层，可直接在阅读器中搜索或复制</small></span>
+              <span class="ocr-mode-check"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg></span>
+            </button>
+          </div>
+
+          <div class="ocr-layout">
+            <section class="card ocr-upload-card">
+              <div class="card-head">
+                <span class="step-badge">01</span>
+                <div><h3>选择扫描 PDF 或图片</h3><p>拖入一个扫描版 PDF，或一次添加多张图片；支持 JPG / PNG / WebP / BMP / TIFF / GIF</p></div>
+              </div>
+              <div class="dropzone ocr-dropzone" id="ocrDropzone" tabindex="0" role="button" aria-label="选择扫描 PDF 或多张图片">
+                <span class="drop-icon"><svg class="icon" aria-hidden="true"><use href="#i-ocr"></use></svg></span>
+                <div class="drop-copy">
+                  <b>拖拽扫描 PDF 或多张图片到这里</b>
+                  <span>自动处理 EXIF 方向、透明背景白底与动图首帧；支持中文路径</span>
+                </div>
+                <button class="btn btn-soft" id="ocrChooseBtn" type="button">选择文件</button>
+              </div>
+              <div class="ocr-file-list hidden" id="ocrFileList"></div>
+              <div class="ocr-source-hints">
+                <div><span class="hint-dot blue"></span><b>一个 PDF</b><small>按页识别，可用页码范围控制</small></div>
+                <div><span class="hint-dot teal"></span><b>多张图片</b><small>按当前顺序逐张识别为第 1…N 页</small></div>
+                <div><span class="hint-dot amber"></span><b>双层 PDF</b><small>原页面外观 + 可搜索文字层</small></div>
+              </div>
+              <div class="card-foot-note"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg><span>识别全程在本机完成，图片和文字不会上传到任何服务器</span></div>
+            </section>
+
+            <aside class="card settings-card ocr-settings-card">
+              <div class="card-head">
+                <span class="step-badge">02</span>
+                <div><h3>识别与输出设置</h3><p>默认 200 DPI 在清晰度与速度之间取得平衡</p></div>
+              </div>
+              <div class="ocr-settings-grid">
+                <div class="option-block">
+                  <span class="field-label">渲染清晰度 DPI</span>
+                  <div class="segmented" id="ocrDpiGroup" role="radiogroup" aria-label="OCR 清晰度 DPI">
+                    <label><input type="radio" name="ocrDpi" value="150"><span>150</span></label>
+                    <label><input type="radio" name="ocrDpi" value="200" checked><span>200</span></label>
+                    <label><input type="radio" name="ocrDpi" value="300"><span>300</span></label>
+                  </div>
+                </div>
+                <div class="option-block">
+                  <label class="field-label" for="ocrPageRange">页码范围 <span class="optional">仅 PDF</span></label>
+                  <input class="input" id="ocrPageRange" type="text" placeholder="全部，例如 1-3,5" autocomplete="off">
+                  <p class="field-help">图片按添加顺序逐张识别，不受此设置影响。</p>
+                </div>
+              </div>
+              <div class="info-tile ocr-info-tile">
+                <span class="info-tile-icon"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg></span>
+                <div><b id="ocrModeHintTitle">提取文字：可预览、复制与导出</b><small id="ocrModeHintText">识别完成后显示每页文本、平均置信度；可导出 TXT、Markdown、Word，并记入转换记录。也可在结果中继续生成可搜索双层 PDF。</small></div>
+              </div>
+              <button class="btn btn-primary btn-block btn-lg" id="ocrRunBtn" type="button" disabled>
+                <svg class="icon" aria-hidden="true"><use href="#i-ocr"></use></svg>
+                <span id="ocrRunLabel">开始识别</span>
+              </button>
+              <div class="privacy-line"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg><span>RapidOCR ONNX Runtime · 100% 本地离线</span></div>
+            </aside>
+          </div>
+
+          <div class="card ocr-progress hidden" id="ocrProgress" role="status" aria-live="polite">
+            <div class="ocr-progress-head">
+              <span class="ocr-progress-icon"><span class="spinner spinner-dark"></span></span>
+              <div><b id="ocrProgressTitle">正在准备 OCR</b><span id="ocrProgressText">正在分析输入文件…</span></div>
+              <span class="ocr-progress-percent" id="ocrProgressPercent">0%</span>
+            </div>
+            <div class="ocr-progress-bar"><i id="ocrProgressBar"></i></div>
+          </div>
+
+          <div class="ocr-result-area hidden" id="ocrResultArea">
+            <div class="card ocr-result-head">
+              <div class="ocr-result-title">
+                <span class="result-success-icon"><svg class="icon" aria-hidden="true"><use href="#i-check"></use></svg></span>
+                <div>
+                  <b id="ocrResultTitle">识别完成</b>
+                  <span id="ocrResultMeta">—</span>
+                </div>
+              </div>
+              <div class="ocr-result-actions" id="ocrResultActions"></div>
+            </div>
+            <div class="ocr-export-result" id="ocrExportResult"></div>
+            <div class="ocr-pdf-result" id="ocrPdfResult"></div>
+            <div class="ocr-pages-head">
+              <div><h3>按页识别结果</h3><span id="ocrPagesSummary">—</span></div>
+              <span class="ocr-confidence-legend"><i></i>置信度为该页所有文本行的平均识别得分</span>
+            </div>
+            <div class="ocr-pages" id="ocrPages"></div>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- 转换记录 -->
+        <!-- ============================================================ -->
+        <section class="page" id="page-history" data-page="history">
+          <div class="card history-head">
+            <div class="history-head-copy">
+              <span class="history-head-icon"><svg class="icon" aria-hidden="true"><use href="#i-history"></use></svg></span>
+              <div><h3>本地转换记录</h3><p>记录保存在本机的 data/history.json，最多保留最近 500 条。删除记录不会删除已经生成的输出文件。</p></div>
+            </div>
+            <div class="history-controls">
+              <label class="select-wrap" aria-label="按转换类型筛选">
+                <select class="select select-sm" id="historyFilter">
+                  <option value="all">全部类型</option>
+                  <option value="word-to-pdf">Word → PDF</option>
+                  <option value="pdf-to-word">PDF → Word</option>
+                  <option value="ppt-to-pdf">PPT → PDF</option>
+                  <option value="pdf-to-ppt">PDF → PPT</option>
+                  <option value="images-to-pdf">图片合 PDF</option>
+                  <option value="pdf-to-long-image">PDF 转长图</option>
+                  <option value="ocr-export">OCR 文本导出</option>
+                  <option value="ocr-searchable-pdf">可搜索双层 PDF</option>
+                  <option value="ai-export">AI 内容导出</option>
+                </select>
+              </label>
+              <button class="btn btn-soft btn-sm" id="historyRefreshBtn" type="button">
+                <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>刷新</span>
+              </button>
+            </div>
+          </div>
+          <div class="history-list" id="historyList"></div>
+          <div class="history-empty hidden" id="historyEmpty">
+            <span class="history-empty-icon"><svg class="icon" aria-hidden="true"><use href="#i-history"></use></svg></span>
+            <b id="historyEmptyTitle">还没有转换记录</b>
+            <span id="historyEmptyText">完成第一次转换后，输出文件与参数会出现在这里，随时可以再次下载或打开所在文件夹。</span>
+            <button class="btn btn-primary btn-sm" id="historyEmptyBtn" type="button" data-empty-action="reader"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg><span>去开始第一次转换</span></button>
+          </div>
+        </section>
+
+        <!-- ============================================================ -->
+        <!-- 关于软件 -->
+        <!-- ============================================================ -->
+        <section class="page" id="page-about" data-page="about">
+          <div class="about-layout">
+            <section class="card about-hero" aria-labelledby="aboutAppName">
+              <div class="about-hero-top">
+                <div class="about-app-icon" aria-hidden="true">
+                  <svg viewBox="0 0 48 48" role="img">
+                    <defs>
+                      <linearGradient id="aboutBrandFill" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0" stop-color="#7a96ff"/>
+                        <stop offset="1" stop-color="#2dd4c4"/>
+                      </linearGradient>
+                    </defs>
+                    <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#aboutBrandFill)"/>
+                    <path d="M15 11.5h12.2L34 18.2V36a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2V13.5a2 2 0 0 1 2-2Z" fill="#fff" fill-opacity=".96"/>
+                    <path d="M27 11.5v7h7" fill="none" stroke="#455ff0" stroke-width="2" stroke-linejoin="round"/>
+                    <path d="M18.5 25h11M18.5 30.2h7.5" stroke="#455ff0" stroke-width="2.2" stroke-linecap="round"/>
+                  </svg>
+                </div>
+                <div class="about-hero-copy">
+                  <span class="about-eyebrow">LOCAL-FIRST PDF WORKSPACE</span>
+                  <h2 id="aboutAppName">
+                    <span class="about-app-name">PDF Studio</span>
+                    <span class="about-title-sep">·</span>
+                    <span class="about-app-tagline">全能 PDF 转换与阅读器</span>
+                  </h2>
+                  <p class="about-desc">PDF Studio 是一款专注本地离线的 PDF 工作台。从阅读、格式互转、OCR 到 AI 文档分析，常用能力集中在一个窗口；核心处理全部在本机完成，让敏感文件始终留在你的电脑里。</p>
+                </div>
+              </div>
+              <ul class="about-capabilities" aria-label="主要能力">
+                <li class="about-capability"><span class="about-cap-icon blue"><svg class="icon" aria-hidden="true"><use href="#i-reader"></use></svg></span><span>PDF 阅读</span></li>
+                <li class="about-capability"><span class="about-cap-icon violet"><svg class="icon" aria-hidden="true"><use href="#i-word"></use></svg></span><span>Word/PPT 互转</span></li>
+                <li class="about-capability"><span class="about-cap-icon teal"><svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg></span><span>图片合 PDF</span></li>
+                <li class="about-capability"><span class="about-cap-icon amber"><svg class="icon" aria-hidden="true"><use href="#i-long"></use></svg></span><span>PDF 转长图</span></li>
+                <li class="about-capability"><span class="about-cap-icon blue"><svg class="icon" aria-hidden="true"><use href="#i-ocr"></use></svg></span><span>本地离线 OCR</span></li>
+                <li class="about-capability"><span class="about-cap-icon violet"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg></span><span>AI 智能总结与问答</span></li>
+              </ul>
+              <div class="about-offline">
+                <span class="about-offline-icon"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg></span>
+                <div class="about-offline-copy">
+                  <b>100% 本地离线 · 零外部依赖</b>
+                  <small>界面样式、图标与处理逻辑全部随应用内置，不加载任何外部资源，断网也能正常打开使用。</small>
+                </div>
+                <span class="about-offline-pill"><i></i>本机运行</span>
+              </div>
+              <div class="about-hero-actions">
+                <button class="btn btn-soft btn-sm" id="aboutOnboardingBtn" type="button">
+                  <svg class="icon" aria-hidden="true"><use href="#i-play"></use></svg>
+                  <span>查看入门教程</span>
+                </button>
+                <span class="about-hero-actions-note">4 步快速了解常用功能，随时可以重新查看</span>
+              </div>
+            </section>
+
+            <section class="card about-card update-card" id="updateCard" aria-labelledby="updateCardTitle">
+              <div class="update-head">
+                <div class="about-card-head">
+                  <span class="about-card-icon update"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg></span>
+                  <div>
+                    <h3 id="updateCardTitle">自动更新</h3>
+                    <p>检查是否有新版本可用，支持一键更新；更新只在你确认后开始</p>
+                  </div>
+                </div>
+                <div class="update-head-meta">
+                  <span class="update-version" id="updateVersion">当前版本 v1.0.0</span>
+                  <span class="update-badge is-idle" id="updateBadge"><i aria-hidden="true"></i><span id="updateBadgeText">待检查</span></span>
+                </div>
+              </div>
+              <div class="update-statusline">
+                <span class="update-checked"><svg class="icon" aria-hidden="true"><use href="#i-history"></use></svg><span id="updateLastChecked">上次检查：尚未检查</span></span>
+              </div>
+              <div class="update-preference">
+                <label class="update-toggle" for="updateAutoCheck">
+                  <input type="checkbox" id="updateAutoCheck" role="switch">
+                  <span class="update-toggle-copy">
+                    <b>启动时自动检查更新</b>
+                    <small>应用启动后在后台检查一次新版本，发现更新会在左侧“关于软件”给出提醒；平时不会联网。</small>
+                  </span>
+                </label>
+              </div>
+              <div class="update-actions">
+                <button class="btn btn-primary" id="updateCheckBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>检查更新</span></button>
+                <span class="update-privacy-note"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg><span>仅在检查 / 更新时访问 GitHub</span></span>
+              </div>
+              <div class="update-result hidden" id="updateResult" role="status" aria-live="polite"></div>
+              <p class="about-card-note update-card-note">
+                <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
+                <span>你的个人数据与设置只保存在本机，更新不会上传或覆盖它们；更新完成后按提示重启即可生效。</span>
+              </p>
+            </section>
+
+            <div class="about-grid">
+              <section class="card about-card" aria-labelledby="aboutAuthorTitle">
+                <div class="about-card-head">
+                  <span class="about-card-icon author"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg></span>
+                  <div>
+                    <h3 id="aboutAuthorTitle">作者信息</h3>
+                    <p>PDF Studio 的软件作者</p>
+                  </div>
+                </div>
+                <ul class="about-authors">
+                  <li class="about-author">
+                    <span class="about-author-avatar" aria-hidden="true">YZ</span>
+                    <span class="about-author-copy"><b>Yifan Zhang</b><small>软件作者</small></span>
+                  </li>
+                  <li class="about-author">
+                    <span class="about-author-avatar alt" aria-hidden="true">GN</span>
+                    <span class="about-author-copy"><b>Gemini Neon</b><small>软件作者</small></span>
+                  </li>
+                </ul>
+                <p class="about-card-note"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><span>感谢你使用 PDF Studio，愿你处理文档的每一分钟都更轻松。</span></p>
+              </section>
+
+              <section class="card about-card" aria-labelledby="aboutContactTitle">
+                <div class="about-card-head">
+                  <span class="about-card-icon contact"><svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg></span>
+                  <div>
+                    <h3 id="aboutContactTitle">联系方式</h3>
+                    <p>问题反馈、功能建议与使用交流</p>
+                  </div>
+                </div>
+                <div class="about-wechat-box">
+                  <div class="about-wechat-head">
+                    <span class="about-contact-label">微信号：</span>
+                    <span class="about-wechat-tip">复制后可在微信中搜索添加</span>
+                  </div>
+                  <code class="about-wechat-id" id="aboutWechatId">zhangyifan5045</code>
+                  <button class="btn btn-primary btn-block btn-lg about-copy-btn" id="copyWechatBtn" type="button">
+                    <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg>
+                    <span>复制微信号</span>
+                  </button>
+                </div>
+                <p class="about-card-note"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><span>点击按钮即可复制微信号到剪贴板，粘贴到微信“添加朋友”中搜索。</span></p>
+              </section>
+            </div>
+
+            <p class="about-footnote">
+              <svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg>
+              <span>PDF Studio · 本地优先的 PDF 工作台</span>
+            </p>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- 全局文件选择器（由各页面按需调用） -->
+  <input type="file" id="globalFilePicker" class="sr-only-file" tabindex="-1">
+
+  <!-- 全局忙碌遮罩 -->
+  <div class="busy-overlay hidden" id="busyOverlay" role="status" aria-live="polite">
+    <div class="busy-card">
+      <div class="busy-spinner"><span class="spinner"></span></div>
+      <b id="busyTitle">正在处理</b>
+      <span id="busyText">请稍候，文件只在本机处理…</span>
+      <div class="busy-bar"><i></i></div>
+    </div>
+  </div>
+
+  <!-- 全局提示 -->
+  <div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
+
+  <!-- 通用弹窗 -->
+  <div class="modal-backdrop hidden" id="modalBackdrop">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <div><span class="modal-kicker" id="modalKicker">PDF Studio</span><h2 id="modalTitle">预览</h2></div>
+        <button class="icon-btn" id="modalCloseBtn" type="button" title="关闭" aria-label="关闭弹窗"><svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg></button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-actions" id="modalActions"></div>
+    </div>
+  </div>
+
+  <!-- 初次入门教程（全部图形为本地内联 SVG，无外部资源） -->
+  <div class="onboarding-backdrop hidden" id="onboardingBackdrop">
+    <section class="onboarding-dialog" id="onboardingDialog" role="dialog" aria-modal="true" aria-labelledby="onboardingHeading" aria-describedby="onboardingIntro" tabindex="-1">
+      <header class="onboarding-head">
+        <div class="onboarding-brand">
+          <span class="onboarding-brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 48 48">
+              <defs>
+                <linearGradient id="onboardingBrandFill" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#7a96ff"/>
+                  <stop offset="1" stop-color="#2dd4c4"/>
+                </linearGradient>
+              </defs>
+              <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#onboardingBrandFill)"/>
+              <path d="M15 11.5h12.2L34 18.2V36a2 2 0 0 1-2 2H15a2 2 0 0 1-2-2V13.5a2 2 0 0 1 2-2Z" fill="#fff" fill-opacity=".96"/>
+              <path d="M27 11.5v7h7" fill="none" stroke="#455ff0" stroke-width="2" stroke-linejoin="round"/>
+              <path d="M18.5 25h11M18.5 30.2h7.5" stroke="#455ff0" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+          </span>
+          <div class="onboarding-heading-copy">
+            <span class="onboarding-kicker">GETTING STARTED · 4 STEPS</span>
+            <h2 id="onboardingHeading">4 步了解 PDF Studio</h2>
+            <p id="onboardingIntro">第一次使用？花一分钟看看常用功能，随时可以在「关于软件」重新查看。</p>
+          </div>
+        </div>
+        <button class="icon-btn onboarding-close" id="onboardingCloseBtn" type="button" title="关闭入门教程" aria-label="关闭入门教程">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </header>
+      <div class="onboarding-progress" aria-hidden="true"><i id="onboardingProgressBar"></i></div>
+      <nav class="onboarding-steps" aria-label="入门教程步骤">
+        <button class="onboarding-step-btn is-active" type="button" data-onboarding-jump="0" aria-label="第 1 步：欢迎使用 PDF Studio" aria-current="step">
+          <span class="onboarding-step-num">1</span><span class="onboarding-step-name">欢迎</span>
+        </button>
+        <button class="onboarding-step-btn" type="button" data-onboarding-jump="1" aria-label="第 2 步：打开与阅读 PDF">
+          <span class="onboarding-step-num">2</span><span class="onboarding-step-name">阅读</span>
+        </button>
+        <button class="onboarding-step-btn" type="button" data-onboarding-jump="2" aria-label="第 3 步：文档互转与本地 OCR">
+          <span class="onboarding-step-num">3</span><span class="onboarding-step-name">转换与 OCR</span>
+        </button>
+        <button class="onboarding-step-btn" type="button" data-onboarding-jump="3" aria-label="第 4 步：AI 助手与自动更新">
+          <span class="onboarding-step-num">4</span><span class="onboarding-step-name">AI 与更新</span>
+        </button>
+      </nav>
+      <div class="onboarding-body" id="onboardingBody">
+        <article class="onboarding-step is-active" data-onboarding-step="0" aria-labelledby="onboardingStepTitle1">
+          <div class="onboarding-art">
+            <svg viewBox="0 0 320 240" role="img" aria-label="本地离线的 PDF 工作台示意：PDF 文档、OCR 与 AI 总结">
+              <defs>
+                <linearGradient id="onbArt1Bg" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#edf2ff"/>
+                  <stop offset=".55" stop-color="#eef8ff"/>
+                  <stop offset="1" stop-color="#e4f8f2"/>
+                </linearGradient>
+                <linearGradient id="onbArt1Shield" x1="0" y1="0" x2="1" y2="1">
+                  <stop stop-color="#5673ff"/>
+                  <stop offset="1" stop-color="#2fc2ae"/>
+                </linearGradient>
+                <filter id="onbArt1Shadow" x="-40%" y="-40%" width="180%" height="180%">
+                  <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#3957b5" flood-opacity=".16"/>
+                </filter>
+                <filter id="onbArt1ShadowSm" x="-40%" y="-40%" width="180%" height="180%">
+                  <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#3957b5" flood-opacity=".13"/>
+                </filter>
+              </defs>
+              <rect width="320" height="240" rx="28" fill="url(#onbArt1Bg)"/>
+              <circle cx="286" cy="34" r="52" fill="#fff" opacity=".5"/>
+              <circle cx="24" cy="214" r="64" fill="#fff" opacity=".4"/>
+              <g fill="#9bb0dc" opacity=".55">
+                <circle cx="52" cy="42" r="2"/><circle cx="68" cy="42" r="2"/><circle cx="84" cy="42" r="2"/>
+                <circle cx="52" cy="58" r="2"/><circle cx="68" cy="58" r="2"/><circle cx="84" cy="58" r="2"/>
+              </g>
+              <g transform="rotate(-7 160 120)" opacity=".7">
+                <rect x="113" y="48" width="106" height="136" rx="14" fill="#dce7ff"/>
+              </g>
+              <g transform="rotate(-2 160 120)" filter="url(#onbArt1Shadow)">
+                <rect x="103" y="41" width="110" height="144" rx="14" fill="#fff" stroke="#dfe7fa"/>
+                <rect x="116" y="56" width="42" height="19" rx="6" fill="#edf2ff"/>
+                <text x="137" y="70" text-anchor="middle" font-size="10" font-weight="700" fill="#4a65e2">PDF</text>
+                <rect x="116" y="90" width="70" height="8" rx="4" fill="#b8c8e7"/>
+                <rect x="116" y="109" width="82" height="6" rx="3" fill="#dce5f5"/>
+                <rect x="116" y="122" width="68" height="6" rx="3" fill="#dce5f5"/>
+                <rect x="116" y="135" width="76" height="6" rx="3" fill="#dce5f5"/>
+                <rect x="116" y="156" width="42" height="6" rx="3" fill="#e9eef8"/>
+              </g>
+              <g filter="url(#onbArt1ShadowSm)">
+                <rect x="18" y="24" width="96" height="30" rx="15" fill="#fff" opacity=".96"/>
+                <circle cx="35" cy="39" r="7" fill="#e0f6f1"/>
+                <path d="m32 39 2.2 2.2 4-4.4" fill="none" stroke="#16a18f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <text x="47" y="43" font-size="9.5" font-weight="650" fill="#3f5877">100% 本地</text>
+              </g>
+              <g filter="url(#onbArt1ShadowSm)">
+                <rect x="212" y="28" width="92" height="34" rx="13" fill="#fff" opacity=".96"/>
+                <rect x="222" y="36" width="18" height="18" rx="6" fill="#eef0ff"/>
+                <path d="m231 37.5 1.7 4.3 4.3 1.7-4.3 1.7-1.7 4.3-1.7-4.3-4.3-1.7 4.3-1.7z" fill="#6667e8"/>
+                <text x="246" y="49" font-size="9.5" font-weight="650" fill="#4a5177">AI 总结</text>
+              </g>
+              <g transform="translate(18 152)" filter="url(#onbArt1ShadowSm)">
+                <rect width="80" height="58" rx="14" fill="#fff" opacity=".96"/>
+                <rect x="10" y="10" width="38" height="38" rx="11" fill="#e7f7f2"/>
+                <g fill="none" stroke="#139283" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17 24v-6h6M34 18h6v6M46 32v6h-6M28 44h-6v-6"/>
+                  <path d="M22 26h14M22 32h14M22 38h8"/>
+                </g>
+                <rect x="55" y="18" width="17" height="5" rx="2.5" fill="#a9bada"/>
+                <rect x="55" y="29" width="12" height="4" rx="2" fill="#d5def0"/>
+                <text x="55" y="47" font-size="8.5" font-weight="700" fill="#5d7092">OCR</text>
+              </g>
+              <g transform="translate(230 168)" filter="url(#onbArt1Shadow)">
+                <circle r="39" fill="#fff" opacity=".96"/>
+                <circle r="30" fill="url(#onbArt1Shield)" opacity=".14"/>
+                <path d="M0-21 17-14v12c0 11-7 20-17 25-10-5-17-14-17-25v-12z" fill="url(#onbArt1Shield)"/>
+                <path d="m-7 0 5 5L9-6" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+              </g>
+            </svg>
+          </div>
+          <div class="onboarding-copy">
+            <span class="onboarding-step-kicker">第 1 步 · 共 4 步</span>
+            <h3 id="onboardingStepTitle1">欢迎使用 PDF Studio</h3>
+            <p>本机离线安全处理，一站式覆盖 PDF 阅读、Word/PPT 互转、图片合 PDF、PDF 转长图、离线 OCR 与 AI 总结。</p>
+            <ul class="onboarding-points">
+              <li><span class="onboarding-point-icon"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg></span><span><b>100% 本地离线</b>：敏感文件只在你的电脑里处理，断网也能正常使用。</span></li>
+              <li><span class="onboarding-point-icon"><svg class="icon" aria-hidden="true"><use href="#i-grid"></use></svg></span><span><b>常用工具一个窗口</b>：阅读、转换、OCR 与 AI 助手都在左侧导航。</span></li>
+              <li><span class="onboarding-point-icon"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg></span><span><b>扫描件也能读</b>：离线 OCR 提取文字，AI 总结快速抓住长文档重点。</span></li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="onboarding-step" data-onboarding-step="1" aria-labelledby="onboardingStepTitle2" hidden>
+          <div class="onboarding-art">
+            <svg viewBox="0 0 320 240" role="img" aria-label="PDF 阅读器示意：缩略图、目录与全文搜索高亮">
+              <defs>
+                <linearGradient id="onbArt2Bg" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#edf3ff"/>
+                  <stop offset=".6" stop-color="#f0f0ff"/>
+                  <stop offset="1" stop-color="#f8efff"/>
+                </linearGradient>
+                <filter id="onbArt2Shadow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#3a50a8" flood-opacity=".16"/>
+                </filter>
+                <filter id="onbArt2ShadowSm" x="-40%" y="-40%" width="180%" height="180%">
+                  <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#3a50a8" flood-opacity=".14"/>
+                </filter>
+                <clipPath id="onbArt2Window"><rect width="248" height="180" rx="16"/></clipPath>
+              </defs>
+              <rect width="320" height="240" rx="28" fill="url(#onbArt2Bg)"/>
+              <circle cx="292" cy="212" r="58" fill="#fff" opacity=".42"/>
+              <circle cx="28" cy="30" r="44" fill="#fff" opacity=".42"/>
+              <g transform="translate(36 32)" filter="url(#onbArt2Shadow)">
+                <rect width="248" height="180" rx="16" fill="#fff" stroke="#dfe7f8"/>
+                <g clip-path="url(#onbArt2Window)">
+                  <rect x="0" y="0" width="248" height="34" fill="#f4f7ff"/>
+                  <line x1="0" y1="34" x2="248" y2="34" stroke="#e7edf9"/>
+                  <circle cx="16" cy="17" r="3.2" fill="#ff8d97"/>
+                  <circle cx="27" cy="17" r="3.2" fill="#ffd27a"/>
+                  <circle cx="38" cy="17" r="3.2" fill="#6dd6b4"/>
+                  <text x="78" y="21" font-size="9.5" font-weight="700" fill="#5a6d8e">PDF 阅读器</text>
+                  <rect x="0" y="35" width="54" height="145" fill="#f8faff"/>
+                  <line x1="54" y1="34" x2="54" y2="180" stroke="#e8eef9"/>
+                  <g>
+                    <rect x="12" y="46" width="31" height="39" rx="4" fill="#fff" stroke="#6f87f5" stroke-width="1.5"/>
+                    <rect x="18" y="53" width="18" height="3" rx="1.5" fill="#aabbe1"/>
+                    <rect x="18" y="61" width="18" height="2" rx="1" fill="#d8e1f3"/>
+                    <rect x="18" y="67" width="12" height="2" rx="1" fill="#d8e1f3"/>
+                    <rect x="12" y="94" width="31" height="39" rx="4" fill="#fff" stroke="#e1e8f6"/>
+                    <rect x="18" y="101" width="18" height="3" rx="1.5" fill="#d5def0"/>
+                    <rect x="18" y="109" width="18" height="2" rx="1" fill="#e5ebf7"/>
+                    <rect x="18" y="115" width="12" height="2" rx="1" fill="#e5ebf7"/>
+                    <rect x="12" y="142" width="31" height="39" rx="4" fill="#fff" stroke="#e1e8f6"/>
+                    <rect x="18" y="149" width="18" height="3" rx="1.5" fill="#d5def0"/>
+                    <rect x="18" y="157" width="18" height="2" rx="1" fill="#e5ebf7"/>
+                    <rect x="18" y="163" width="12" height="2" rx="1" fill="#e5ebf7"/>
+                  </g>
+                  <g>
+                    <rect x="74" y="46" width="152" height="134" rx="7" fill="#fff" stroke="#e1e8f7"/>
+                    <rect x="89" y="59" width="86" height="7" rx="3.5" fill="#b7c7e6"/>
+                    <rect x="89" y="77" width="121" height="4.5" rx="2.25" fill="#dce5f5"/>
+                    <rect x="89" y="86" width="100" height="4.5" rx="2.25" fill="#dce5f5"/>
+                    <rect x="89" y="101" width="100" height="12" rx="3.5" fill="#ffe7a3"/>
+                    <rect x="89" y="121" width="121" height="4.5" rx="2.25" fill="#dce5f5"/>
+                    <rect x="89" y="131" width="84" height="4.5" rx="2.25" fill="#dce5f5"/>
+                    <rect x="89" y="152" width="112" height="4.5" rx="2.25" fill="#e6edf8"/>
+                    <rect x="89" y="162" width="66" height="4.5" rx="2.25" fill="#e6edf8"/>
+                  </g>
+                </g>
+              </g>
+              <g transform="translate(202 14)" filter="url(#onbArt2ShadowSm)">
+                <rect width="104" height="34" rx="12" fill="#fff"/>
+                <rect x="8" y="7" width="20" height="20" rx="7" fill="#eef2ff"/>
+                <g fill="none" stroke="#4c66e2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M18 23V13M14 17l4-4 4 4M11.5 23.5h13"/>
+                </g>
+                <text x="34" y="22" font-size="9.5" font-weight="650" fill="#4a5c7f">拖入 PDF</text>
+              </g>
+              <g transform="translate(190 94)" filter="url(#onbArt2Shadow)">
+                <circle r="22" fill="#fff"/>
+                <circle cy="-2" r="7" fill="none" stroke="#4b66e2" stroke-width="2.4"/>
+                <path d="m5 5 6 6" fill="none" stroke="#4b66e2" stroke-width="2.4" stroke-linecap="round"/>
+              </g>
+              <g transform="translate(15 190)" filter="url(#onbArt2ShadowSm)">
+                <rect width="104" height="30" rx="12" fill="#fff" opacity=".96"/>
+                <circle cx="16" cy="15" r="4" fill="#2bc3ad"/>
+                <text x="27" y="19" font-size="9.5" font-weight="650" fill="#3f5877">全文搜索高亮</text>
+              </g>
+            </svg>
+          </div>
+          <div class="onboarding-copy">
+            <span class="onboarding-step-kicker">第 2 步 · 共 4 步</span>
+            <h3 id="onboardingStepTitle2">打开与阅读 PDF</h3>
+            <p>点击「选择 PDF 文件」或直接将 PDF 拖入窗口；支持缩略图、目录大纲、全文搜索高亮，以及阅读时一键快捷转换。</p>
+            <ul class="onboarding-points">
+              <li><span class="onboarding-point-icon"><svg class="icon" aria-hidden="true"><use href="#i-upload"></use></svg></span><span><b>两种打开方式</b>：点击「选择 PDF 文件」，或把 PDF 直接拖进窗口。</span></li>
+              <li><span class="onboarding-point-icon"><svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg></span><span><b>长文档快速定位</b>：缩略图、目录大纲与全文搜索高亮随时切换。</span></li>
+              <li><span class="onboarding-point-icon"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg></span><span><b>阅读时快捷转换</b>：一键转 Word、PPT、长图，或交给 OCR / AI 助手。</span></li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="onboarding-step" data-onboarding-step="2" aria-labelledby="onboardingStepTitle3" hidden>
+          <div class="onboarding-art">
+            <svg viewBox="0 0 320 240" role="img" aria-label="文档互转与本地 OCR 示意：Word、PPT、图片合 PDF 与可搜索双层 PDF">
+              <defs>
+                <linearGradient id="onbArt3Bg" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#edf5ff"/>
+                  <stop offset=".55" stop-color="#eefaff"/>
+                  <stop offset="1" stop-color="#e5f9f2"/>
+                </linearGradient>
+                <filter id="onbArt3Shadow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feDropShadow dx="0" dy="7" stdDeviation="7" flood-color="#34539b" flood-opacity=".14"/>
+                </filter>
+              </defs>
+              <rect width="320" height="240" rx="28" fill="url(#onbArt3Bg)"/>
+              <circle cx="290" cy="36" r="50" fill="#fff" opacity=".42"/>
+              <circle cx="26" cy="212" r="58" fill="#fff" opacity=".4"/>
+              <g transform="translate(18 22)" filter="url(#onbArt3Shadow)">
+                <rect width="136" height="92" rx="16" fill="#fff" stroke="#e0e8f8"/>
+                <rect x="12" y="12" width="34" height="34" rx="11" fill="#eaf0ff"/>
+                <use href="#i-word" x="19" y="19" width="20" height="20" fill="none" stroke="#4964e2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                <text x="12" y="64" font-size="11" font-weight="700" fill="#2d4263">Word / PPT 互转</text>
+                <text x="12" y="79" font-size="8.5" fill="#7d8da7">本机 Office / WPS 高保真</text>
+              </g>
+              <g transform="translate(166 22)" filter="url(#onbArt3Shadow)">
+                <rect width="136" height="92" rx="16" fill="#fff" stroke="#e0e8f8"/>
+                <rect x="12" y="12" width="34" height="34" rx="11" fill="#e6f8f3"/>
+                <use href="#i-image" x="19" y="19" width="20" height="20" fill="none" stroke="#149384" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                <text x="12" y="64" font-size="11" font-weight="700" fill="#2d4263">图片合 PDF</text>
+                <text x="12" y="79" font-size="8.5" fill="#7d8da7">拖拽排序 · 自动排版</text>
+              </g>
+              <g transform="translate(18 126)" filter="url(#onbArt3Shadow)">
+                <rect width="136" height="92" rx="16" fill="#fff" stroke="#e0e8f8"/>
+                <rect x="12" y="12" width="34" height="34" rx="11" fill="#fff4e3"/>
+                <use href="#i-ocr" x="19" y="19" width="20" height="20" fill="none" stroke="#bd7b1e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                <text x="12" y="64" font-size="11" font-weight="700" fill="#2d4263">本地 OCR 识别</text>
+                <text x="12" y="79" font-size="8.5" fill="#7d8da7">扫描件提取文字 · 离线</text>
+              </g>
+              <g transform="translate(166 126)" filter="url(#onbArt3Shadow)">
+                <rect width="136" height="92" rx="16" fill="#fff" stroke="#e0e8f8"/>
+                <rect x="12" y="12" width="34" height="34" rx="11" fill="#f0edff"/>
+                <use href="#i-reader" x="19" y="19" width="20" height="20" fill="none" stroke="#684fd2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                <text x="12" y="64" font-size="11" font-weight="700" fill="#2d4263">可搜索双层 PDF</text>
+                <text x="12" y="79" font-size="8.5" fill="#7d8da7">图像在下 · 文字可搜索</text>
+              </g>
+            </svg>
+          </div>
+          <div class="onboarding-copy">
+            <span class="onboarding-step-kicker">第 3 步 · 共 4 步</span>
+            <h3 id="onboardingStepTitle3">文档互转与本地 OCR</h3>
+            <p>Word / PPT 互转调用本机 Office 或 WPS 高保真排版；图片合 PDF 支持拖拽排序；扫描版 PDF 和图片可用「OCR 识别」提取文字或生成可搜索双层 PDF。</p>
+            <ul class="onboarding-points">
+              <li><span class="onboarding-point-icon"><svg class="icon" aria-hidden="true"><use href="#i-word"></use></svg></span><span><b>高保真互转</b>：调用本机 Office 或 WPS，Word、PPT 与 PDF 双向转换。</span></li>
+              <li><span class="onboarding-point-icon"><svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg></span><span><b>图片合 PDF</b>：多张图片拖拽排序，按原尺寸或 A4 自动排版。</span></li>
+              <li><span class="onboarding-point-icon"><svg class="icon" aria-hidden="true"><use href="#i-ocr"></use></svg></span><span><b>本地 OCR</b>：扫描版 PDF 和图片可提取文字，或生成可搜索双层 PDF。</span></li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="onboarding-step" data-onboarding-step="3" aria-labelledby="onboardingStepTitle4" hidden>
+          <div class="onboarding-art">
+            <svg viewBox="0 0 320 240" role="img" aria-label="AI 助手与自动更新示意：流式总结、页码引用与检查更新">
+              <defs>
+                <linearGradient id="onbArt4Bg" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#f0efff"/>
+                  <stop offset=".55" stop-color="#eef4ff"/>
+                  <stop offset="1" stop-color="#e8f9f4"/>
+                </linearGradient>
+                <filter id="onbArt4Shadow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feDropShadow dx="0" dy="9" stdDeviation="9" flood-color="#3d48a8" flood-opacity=".16"/>
+                </filter>
+                <filter id="onbArt4ShadowSm" x="-40%" y="-40%" width="180%" height="180%">
+                  <feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#3d48a8" flood-opacity=".14"/>
+                </filter>
+              </defs>
+              <rect width="320" height="240" rx="28" fill="url(#onbArt4Bg)"/>
+              <circle cx="294" cy="214" r="58" fill="#fff" opacity=".4"/>
+              <circle cx="26" cy="32" r="42" fill="#fff" opacity=".42"/>
+              <g fill="#8188df" opacity=".5">
+                <path d="m286 54 2.5 6.5 6.5 2.5-6.5 2.5-2.5 6.5-2.5-6.5-6.5-2.5 6.5-2.5z"/>
+                <path d="m44 100 1.8 4.7 4.7 1.8-4.7 1.8L44 113l-1.8-4.7-4.7-1.8 4.7-1.8z"/>
+              </g>
+              <g transform="translate(20 28)" filter="url(#onbArt4Shadow)">
+                <rect width="232" height="156" rx="18" fill="#fff" stroke="#e2e6fa"/>
+                <path d="M18 0h196a18 18 0 0 1 18 18v20H0V18A18 18 0 0 1 18 0Z" fill="#f5f4ff"/>
+                <line x1="0" y1="38" x2="232" y2="38" stroke="#ebeafa"/>
+                <circle cx="21" cy="19" r="10" fill="#eae8ff"/>
+                <path d="m21 11.5 2 5.5 5.5 2-5.5 2-2 5.5-2-5.5-5.5-2 5.5-2z" fill="#6667e8"/>
+                <text x="38" y="23" font-size="10.5" font-weight="700" fill="#3f4b72">AI 助手</text>
+                <circle cx="211" cy="19" r="4" fill="#2ec5ad"/>
+                <rect x="121" y="49" width="95" height="27" rx="12" fill="#eef2ff"/>
+                <text x="133" y="66" font-size="9.5" fill="#4058a0">总结这份 PDF</text>
+                <rect x="16" y="85" width="162" height="55" rx="14" fill="#f5f8ff" stroke="#e7edfa"/>
+                <rect x="28" y="95" width="64" height="5" rx="2.5" fill="#b9c8e6"/>
+                <rect x="102" y="89" width="48" height="17" rx="8.5" fill="#e6efff"/>
+                <text x="126" y="101" text-anchor="middle" font-size="8.5" font-weight="650" fill="#3e5fe0">[第2页]</text>
+                <rect x="28" y="111" width="120" height="4.5" rx="2.25" fill="#dae3f5"/>
+                <rect x="28" y="121" width="86" height="4.5" rx="2.25" fill="#dae3f5"/>
+              </g>
+              <g transform="translate(184 150)" filter="url(#onbArt4Shadow)">
+                <rect width="118" height="64" rx="16" fill="#fff" stroke="#e1e8fa"/>
+                <rect x="12" y="15" width="34" height="34" rx="11" fill="#e6f8f3"/>
+                <g fill="none" stroke="#139a8a" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M36 26v-5h-5M22 38v5h5"/>
+                  <path d="M23.5 28.5A8.5 8.5 0 0 1 36.5 27M34.5 35.5A8.5 8.5 0 0 1 21.5 37"/>
+                </g>
+                <text x="53" y="29" font-size="9.5" font-weight="700" fill="#2c4565">保持最新</text>
+                <text x="53" y="43" font-size="8.5" fill="#8494ad">v1.0.0 → v1.1.0</text>
+              </g>
+              <g transform="translate(10 190)" filter="url(#onbArt4ShadowSm)">
+                <rect width="152" height="30" rx="12" fill="#fff" opacity=".96"/>
+                <circle cx="16" cy="15" r="4" fill="#2bc3ad"/>
+                <text x="27" y="19" font-size="9.5" font-weight="650" fill="#3f5877">DeepSeek · 千问 · Ollama</text>
+              </g>
+            </svg>
+          </div>
+          <div class="onboarding-copy">
+            <span class="onboarding-step-kicker">第 4 步 · 共 4 步</span>
+            <h3 id="onboardingStepTitle4">AI 助手与自动更新</h3>
+            <p>点左下角「AI 设置」填入 DeepSeek、通义千问或本地 Ollama 即可流式总结与多轮追问（点击 [第N页] 自动跳页）；后续可在「关于软件」一键检查更新。</p>
+            <ul class="onboarding-points">
+              <li><span class="onboarding-point-icon"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg></span><span><b>三种 AI 后端</b>：点左下角「AI 设置」，填入 DeepSeek、通义千问或本地 Ollama。</span></li>
+              <li><span class="onboarding-point-icon"><svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg></span><span><b>边读边问</b>：流式总结与多轮追问，点击 [第N页] 自动跳回原文页。</span></li>
+              <li><span class="onboarding-point-icon"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg></span><span><b>保持最新</b>：在「关于软件」一键检查更新，是否更新由你确认。</span></li>
+            </ul>
+          </div>
+        </article>
+      </div>
+      <footer class="onboarding-foot">
+        <button class="btn btn-ghost btn-sm onboarding-skip" id="onboardingSkipBtn" type="button">跳过教程</button>
+        <span class="onboarding-step-count" id="onboardingStepCount" aria-live="polite">第 1 步 / 共 4 步</span>
+        <div class="onboarding-nav">
+          <button class="btn btn-ghost btn-sm onboarding-prev" id="onboardingPrevBtn" type="button" disabled>
+            <svg class="icon" aria-hidden="true"><use href="#i-chev-left"></use></svg><span>上一步</span>
+          </button>
+          <button class="btn btn-primary btn-sm onboarding-next" id="onboardingNextBtn" type="button">
+            <span id="onboardingNextLabel">下一步</span>
+            <svg class="icon" aria-hidden="true"><use id="onboardingNextIcon" href="#i-chev-right"></use></svg>
+          </button>
+        </div>
+      </footer>
+    </section>
+  </div>
+
+  <!-- 内置 SVG 图标库，零外部依赖 -->
+  <svg xmlns="http://www.w3.org/2000/svg" class="svg-sprite" aria-hidden="true">
+    <symbol id="i-reader" viewBox="0 0 24 24"><path d="M2.5 5.5c3-1 6.3-.6 9.5 1.2 3.2-1.8 6.5-2.2 9.5-1.2v13c-3-1-6.3-.6-9.5 1.2-3.2-1.8-6.5-2.2-9.5-1.2z"/><path d="M12 6.7v13"/></symbol>
+    <symbol id="i-word" viewBox="0 0 24 24"><path d="M14 2.8H6.5a2 2 0 0 0-2 2v14.4a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8.3z"/><path d="M14 2.8v5.5h5.5M8.2 12l1.7 6 2.3-4.5 2.3 4.5 1.7-6"/></symbol>
+    <symbol id="i-slides" viewBox="0 0 24 24"><rect x="2.8" y="4" width="18.4" height="12.5" rx="2"/><path d="M12 16.5V21M8 21h8M8 11.5l2.6-2.8 2.4 2.2 3-3.4"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.3" cy="8.6" r="1.5"/><path d="m4 17 5.4-5.1 3.8 3.5 2.8-2.5L20 17"/></symbol>
+    <symbol id="i-long" viewBox="0 0 24 24"><path d="M8 2.8h8a2 2 0 0 1 2 2v14.4a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4.8a2 2 0 0 1 2-2Z"/><path d="M8.5 9h7M8.5 12h7M8.5 15h4.5"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3.2 12a8.8 8.8 0 1 0 2.6-6.2L3.2 8.4"/><path d="M3.2 3.6v4.8h4.8M12 7.3V12l3.2 2"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4.1l2 2.2H19a2 2 0 0 1 2 2v8.3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.5v11.2M7.5 10.5 12 15l4.5-4.5M4 16.5v2.2a1.8 1.8 0 0 0 1.8 1.8h12.4a1.8 1.8 0 0 0 1.8-1.8v-2.2"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4.8M7.5 9.3 12 4.8l4.5 4.5M4 16.5v2.2a1.8 1.8 0 0 0 1.8 1.8h12.4a1.8 1.8 0 0 0 1.8-1.8v-2.2"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-rotate-left" viewBox="0 0 24 24"><path d="M4.3 8.2A8.5 8.5 0 1 1 3.7 14"/><path d="M3.3 3.3v5.3h5.3"/></symbol>
+    <symbol id="i-rotate-right" viewBox="0 0 24 24"><path d="M19.7 8.2A8.5 8.5 0 1 0 20.3 14"/><path d="M20.7 3.3v5.3h-5.3"/></symbol>
+    <symbol id="i-fit-width" viewBox="0 0 24 24"><path d="M4 5v14M20 5v14M8 12h8M8 12l2.3-2.3M8 12l2.3 2.3M16 12l-2.3-2.3M16 12l-2.3 2.3"/></symbol>
+    <symbol id="i-fit-page" viewBox="0 0 24 24"><path d="M8.5 3.5H5.8A2.3 2.3 0 0 0 3.5 5.8v2.7M15.5 3.5h2.7a2.3 2.3 0 0 1 2.3 2.3v2.7M8.5 20.5H5.8a2.3 2.3 0 0 1-2.3-2.3v-2.7M15.5 20.5h2.7a2.3 2.3 0 0 0 2.3-2.3v-2.7"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="i-chev-left" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
+    <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 6h12M8.5 12h12M8.5 18h12M3.5 6h.1M3.5 12h.1M3.5 18h.1"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6.2 9.5-6.2 9.5 6.2 9.5 6.2-3.5 6.2-9.5 6.2S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3.5h11.2L20.5 7.8V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5Z"/><path d="M7.5 3.5v5.3h8V3.5M7.5 20.5v-6.8h9v6.8"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6.5 10.5 12 5l5.5 5.5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6.5 13.5 12 19l5.5-5.5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 3.5h5l1 3.5h-7zM6.3 7l.9 12.2a1.6 1.6 0 0 0 1.6 1.5h6.4a1.6 1.6 0 0 0 1.6-1.5L18.7 7M10 11v5.5M14 11v5.5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.3 8.3A7.5 7.5 0 0 1 19.6 10M4.4 14A7.5 7.5 0 0 0 17.7 15.7"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10" width="15" height="10.5" rx="2.2"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10M12 14v2.5"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 2.8H6.5a2 2 0 0 0-2 2v14.4a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8.3z"/><path d="M14 3v5.3h5.5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 4.3 2.8 17.2a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4.5M12 16.8h.1"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><circle cx="8.5" cy="6" r="1"/><circle cx="15.5" cy="6" r="1"/><circle cx="8.5" cy="12" r="1"/><circle cx="15.5" cy="12" r="1"/><circle cx="8.5" cy="18" r="1"/><circle cx="15.5" cy="18" r="1"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4 12h16M13.5 5.5 20 12l-6.5 6.5"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M13 4h7v7M20 4 10 14M9 5H5.8A1.8 1.8 0 0 0 4 6.8v11.4A1.8 1.8 0 0 0 5.8 20h11.4a1.8 1.8 0 0 0 1.8-1.8V15"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 10.8v5M12 7.5h.1"/></symbol>
+    <symbol id="i-ocr" viewBox="0 0 24 24"><path d="M8 3.5H5.8A2.3 2.3 0 0 0 3.5 5.8V8M16 3.5h2.2a2.3 2.3 0 0 1 2.3 2.3V8M8 20.5H5.8a2.3 2.3 0 0 1-2.3-2.3V16M16 20.5h2.2a2.3 2.3 0 0 0 2.3-2.3V16M7.5 8.5h9M7.5 12h9M7.5 15.5h5.5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6.2a2 2 0 0 0-2-2H6.2a2 2 0 0 0-2 2v7.3a2 2 0 0 0 2 2H8.5"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.1"/><path d="M19.2 13.1a7.5 7.5 0 0 0 0-2.2l1.9-1.5-1.9-3.2-2.3 1a7.6 7.6 0 0 0-1.9-1.1L14.6 3.5h-3.8L10.4 6a7.6 7.6 0 0 0-1.9 1.1l-2.3-1-1.9 3.2 1.9 1.5a7.5 7.5 0 0 0 0 2.2l-1.9 1.5 1.9 3.2 2.3-1a7.6 7.6 0 0 0 1.9 1.1l.4 2.6h3.8l.4-2.6a7.6 7.6 0 0 0 1.9-1.1l2.3 1 1.9-3.2z"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path d="m21 3-7.5 18-3.4-7.1L3 10.5zM10.1 13.9 21 3"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8zM5 3l.6 1.6L7 5.2l-1.4.6L5 7.4l-.6-1.6L3 5.2l1.4-.6z"/></symbol>
+  </svg>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
