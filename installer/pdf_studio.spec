@@ -23,6 +23,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 
 from PyInstaller.utils.hooks import collect_all, collect_submodules, copy_metadata
@@ -36,7 +37,8 @@ APP_NAME = "PDFStudio"
 APP_DISPLAY_NAME = "PDF Studio"
 APP_PUBLISHER = "Yifan Zhang & Gemini Neon"
 APP_URL = "https://github.com/zhangyifanscu-dotcom/PDF-Studio"
-ICON_FILE = ROOT / "assets" / "pdf_studio.ico"
+MACOS = sys.platform == "darwin"
+ICON_FILE = ROOT / "assets" / ("pdf_studio.icns" if MACOS else "pdf_studio.ico")
 
 
 def read_app_version() -> str:
@@ -116,15 +118,15 @@ for _package in (
     "shapely",
     "pyclipper",
     "webview",                # webview/lib 下的 WebView2 / WinForms DLL 与 runtimes
-    "pythonnet",
-    "clr_loader",
-    "win32com",               # COM 自动化（Word / PowerPoint）
-    "pywin32_system32",       # pythoncom312.dll / pywintypes312.dll
 ):
     add_collect_all(_package)
 
+if not MACOS:
+    for _package in ("pythonnet", "clr_loader", "win32com", "pywin32_system32"):
+        add_collect_all(_package)
+
 # 2) 纯 Python / 动态导入较多的依赖：补齐子模块隐式导入。
-for _package in ("uvicorn", "webview", "win32com", "pdf2docx"):
+for _package in ("uvicorn", "webview", "pdf2docx"):
     add_submodules(_package)
 
 # 3) 明确列出被 try/except、条件分支或字符串动态导入的模块。
@@ -154,6 +156,11 @@ hiddenimports += [
     "pikepdf",
     "fitz",
     "PIL",
+]
+if not MACOS:
+    add_submodules("win32com")
+    add_metadata("pywin32")
+hiddenimports += ["webview.platforms.cocoa", "WebKit", "AppKit", "Foundation"] if MACOS else [
     # -- pywin32 / COM（桌面桥接与 Office 自动化）
     "pythoncom",
     "pywintypes",
@@ -173,6 +180,8 @@ hiddenimports += [
     "webview.platforms.winforms",
     "clr",
     "pythonnet",
+]
+hiddenimports += [
     # -- 第三方小依赖（均被上面的大包在运行时导入）
     "yaml",
     "six",
@@ -203,7 +212,6 @@ for _dist in (
     "uvicorn",
     "fastapi",
     "httpx",
-    "pywin32",
 ):
     add_metadata(_dist)
 
@@ -228,42 +236,43 @@ excludes = [
 # ---------------------------------------------------------------------------
 # Windows 版本资源（FileVersion / ProductVersion / 公司 / 版权）
 # ---------------------------------------------------------------------------
-VERSION_FILE = ROOT / "build" / "pdfstudio_version_info.txt"
-VERSION_FILE.parent.mkdir(parents=True, exist_ok=True)
-_v = VERSION_QUAD
-VERSION_FILE.write_text(
-    "VSVersionInfo(\n"
-    "  ffi=FixedFileInfo(\n"
-    f"    filevers={_v},\n"
-    f"    prodvers={_v},\n"
-    "    mask=0x3f,\n"
-    "    flags=0x0,\n"
-    "    OS=0x40004,\n"
-    "    fileType=0x1,\n"
-    "    subtype=0x0,\n"
-    "    date=(0, 0)\n"
-    "  ),\n"
-    "  kids=[\n"
-    "    StringFileInfo([\n"
-    "      StringTable('080404B0', [\n"
-    f"        StringStruct('CompanyName', {APP_PUBLISHER!r}),\n"
-    f"        StringStruct('FileDescription', {'PDF Studio — 全能 PDF 转换与阅读器'!r}),\n"
-    f"        StringStruct('FileVersion', {'.'.join(str(x) for x in _v)!r}),\n"
-    "        StringStruct('InternalName', 'PDFStudio'),\n"
-    f"        StringStruct('LegalCopyright', {'Copyright © 2026 ' + APP_PUBLISHER!r}),\n"
-    "        StringStruct('OriginalFilename', 'PDFStudio.exe'),\n"
-    "        StringStruct('ProductName', 'PDF Studio'),\n"
-    f"        StringStruct('ProductVersion', {'.'.join(str(x) for x in _v)!r}),\n"
-    f"        StringStruct('Comments', {'PDF Studio ' + APP_VERSION + ' · ' + APP_URL!r}),\n"
-    "      ])\n"
-    "    ]),\n"
-    "    VarFileInfo([VarStruct('Translation', [2052, 1200])])\n"
-    "  ]\n"
-    ")\n",
-    encoding="utf-8",
-)
+if not MACOS:
+    VERSION_FILE = ROOT / "build" / "pdfstudio_version_info.txt"
+    VERSION_FILE.parent.mkdir(parents=True, exist_ok=True)
+    _v = VERSION_QUAD
+    VERSION_FILE.write_text(
+        "VSVersionInfo(\n"
+        "  ffi=FixedFileInfo(\n"
+        f"    filevers={_v},\n"
+        f"    prodvers={_v},\n"
+        "    mask=0x3f,\n"
+        "    flags=0x0,\n"
+        "    OS=0x40004,\n"
+        "    fileType=0x1,\n"
+        "    subtype=0x0,\n"
+        "    date=(0, 0)\n"
+        "  ),\n"
+        "  kids=[\n"
+        "    StringFileInfo([\n"
+        "      StringTable('080404B0', [\n"
+        f"        StringStruct('CompanyName', {APP_PUBLISHER!r}),\n"
+        f"        StringStruct('FileDescription', {'PDF Studio — 全能 PDF 转换与阅读器'!r}),\n"
+        f"        StringStruct('FileVersion', {'.'.join(str(x) for x in _v)!r}),\n"
+        "        StringStruct('InternalName', 'PDFStudio'),\n"
+        f"        StringStruct('LegalCopyright', {'Copyright © 2026 ' + APP_PUBLISHER!r}),\n"
+        "        StringStruct('OriginalFilename', 'PDFStudio.exe'),\n"
+        "        StringStruct('ProductName', 'PDF Studio'),\n"
+        f"        StringStruct('ProductVersion', {'.'.join(str(x) for x in _v)!r}),\n"
+        f"        StringStruct('Comments', {'PDF Studio ' + APP_VERSION + ' · ' + APP_URL!r}),\n"
+        "      ])\n"
+        "    ]),\n"
+        "    VarFileInfo([VarStruct('Translation', [2052, 1200])])\n"
+        "  ]\n"
+        ")\n",
+        encoding="utf-8",
+    )
 
-print(f"[pdf_studio.spec] PDF Studio {APP_VERSION} -> {APP_NAME}.exe (onedir, windowed, icon embedded)")
+print(f"[pdf_studio.spec] PDF Studio {APP_VERSION} -> {sys.platform} (windowed)")
 
 # ---------------------------------------------------------------------------
 # Analysis / PYZ / EXE / COLLECT
@@ -301,7 +310,7 @@ exe = EXE(
     codesign_identity=None,
     entitlements_file=None,
     icon=str(ICON_FILE),
-    version=str(VERSION_FILE),
+    version=None if MACOS else str(VERSION_FILE),
 )
 
 coll = COLLECT(
@@ -313,3 +322,17 @@ coll = COLLECT(
     upx_exclude=[],
     name=APP_NAME,
 )
+
+if MACOS:
+    app = BUNDLE(
+        coll,
+        name="PDF Studio.app",
+        icon=str(ICON_FILE),
+        bundle_identifier="com.github.zhangyifanscu-dotcom.pdfstudio",
+        version=APP_VERSION,
+        info_plist={
+            "CFBundleDisplayName": APP_DISPLAY_NAME,
+            "CFBundleShortVersionString": APP_VERSION,
+            "NSHighResolutionCapable": True,
+        },
+    )

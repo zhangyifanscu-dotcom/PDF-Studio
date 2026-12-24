@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import threading
 import uuid
 import webbrowser
 from contextlib import asynccontextmanager
@@ -91,6 +93,74 @@ def health() -> dict[str, Any]:
         "ocr": ocr_service.ocr_runtime_info(),
         "ai": ai_service.ai_runtime_info(),
     }
+
+
+# ---------------------------------------------------------------------------
+# 界面偏好（持久化到 data/ui_settings.json，不依赖浏览器按端口隔离的 localStorage）
+# ---------------------------------------------------------------------------
+
+
+_UI_SETTINGS_LOCK = threading.Lock()
+
+
+def _default_ui_settings() -> dict[str, Any]:
+    return {"onboarding_completed": False}
+
+
+def _read_ui_settings() -> dict[str, Any]:
+    """读取界面偏好；文件缺失、损坏或字段类型异常时回退到安全默认值。"""
+
+    try:
+        with config.UI_SETTINGS_FILE.open("r", encoding="utf-8") as fh:
+            payload = json.load(fh)
+    except (OSError, ValueError):
+        return _default_ui_settings()
+    if not isinstance(payload, dict):
+        return _default_ui_settings()
+    return {"onboarding_completed": payload.get("onboarding_completed") is True}
+
+
+def _write_ui_settings(settings: dict[str, Any]) -> dict[str, Any]:
+    """原子写入界面偏好，避免应用异常退出留下半截 JSON。"""
+
+    path = config.UI_SETTINGS_FILE
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tmp.open("w", encoding="utf-8") as fh:
+            json.dump(settings, fh, ensure_ascii=False, indent=2)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except OSError as exc:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise PDFStudioError(
+            f"无法保存界面设置：{exc}", code="ui_settings_write_failed", status_code=500
+        ) from exc
+    return settings
+
+
+class UISettingsUpdate(BaseModel):
+    onboarding_completed: bool | None = None
+
+
+@app.get("/api/ui/settings")
+def ui_get_settings() -> dict[str, Any]:
+    with _UI_SETTINGS_LOCK:
+        return _read_ui_settings()
+
+
+@app.put("/api/ui/settings")
+def ui_put_settings(payload: UISettingsUpdate) -> dict[str, Any]:
+    updates = payload.model_dump(exclude_unset=True)
+    with _UI_SETTINGS_LOCK:
+        settings = _read_ui_settings()
+        if updates.get("onboarding_completed") is not None:
+            settings["onboarding_completed"] = bool(updates["onboarding_completed"])
+        return _write_ui_settings(settings)
 
 
 @app.get("/api/desktop/staged/{staged_id}")

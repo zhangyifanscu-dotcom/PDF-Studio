@@ -8,7 +8,8 @@
 
 冻结态（PyInstaller 打包）的数据目录：
 
-* 默认跟随可执行文件所在目录（便携式，如 ``%LOCALAPPDATA%\\Programs\\PDF Studio\\data``）；
+* macOS 默认使用 ~/Library/Application Support/PDF Studio/data。
+* Windows 默认跟随可执行文件所在目录（便携式，如 ``%LOCALAPPDATA%\\Programs\\PDF Studio\\data``）；
 * 若既没有设置 ``PDF_STUDIO_HOME`` / ``PDF_STUDIO_DATA_DIR``，安装目录又不可写
   （例如安装到 ``C:\\Program Files\\PDF Studio``），自动回退到
   ``%LOCALAPPDATA%\\PDF Studio\\data``，避免运行时权限报错；
@@ -38,11 +39,11 @@ _DEFAULT_HOME = Path(sys.executable).resolve().parent if IS_FROZEN else _PROJECT
 def _local_appdata_dir() -> Path:
     """当前用户的本地应用数据根目录（Windows 下为 ``%LOCALAPPDATA%``）。"""
 
-    raw = os.environ.get("LOCALAPPDATA", "").strip()
-    if raw:
-        return Path(raw).expanduser()
-    if os.name == "nt":
-        return Path.home() / "AppData" / "Local"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support"
+    if sys.platform == "win32":
+        raw = os.environ.get("LOCALAPPDATA", "").strip()
+        return Path(raw).expanduser() if raw else Path.home() / "AppData" / "Local"
     return Path.home() / ".local" / "share"
 
 
@@ -90,7 +91,7 @@ def _resolve_data_paths(
 
     * 设置了 ``PDF_STUDIO_HOME``：工作根目录为它，数据在其下 ``data/``（除非另设 DATA_DIR）；
     * 只设置了 ``PDF_STUDIO_DATA_DIR``：数据用指定目录，工作根目录保持默认；
-    * 两者都未设置且处于冻结态、默认安装目录不可写：回退到
+    * 两者都未设置且处于冻结态，在 macOS 或默认安装目录不可写时：回退到
       ``<fallback_home>/data``（即 ``%LOCALAPPDATA%\\PDF Studio\\data``）。
     """
 
@@ -103,7 +104,8 @@ def _resolve_data_paths(
         return home, data, False
     if data_override:
         return default_home, Path(data_override).expanduser().resolve(), False
-    if frozen and not writable(default_home):
+    # 即使用户可以写入 .app，也不要修改应用包内容。
+    if frozen and (sys.platform == "darwin" or not writable(default_home)):
         fallback = fallback_home.expanduser().resolve()
         return fallback, fallback / "data", True
     return default_home, default_home / "data", False
@@ -124,6 +126,9 @@ READER_UPLOAD_DIR = UPLOAD_DIR / "readers"
 OUTPUT_DIR = DATA_DIR / "outputs"
 HISTORY_FILE = DATA_DIR / "history.json"
 AI_SETTINGS_FILE = DATA_DIR / "ai_settings.json"
+# 界面偏好（如是否已完成入门教程）。不依赖浏览器 localStorage 的 origin（随机端口
+# 会让 localStorage 失效），因此持久化到数据目录，跨端口/跨重启保持一致。
+UI_SETTINGS_FILE = DATA_DIR / "ui_settings.json"
 OCR_JOB_DIR = DATA_DIR / "ocr_jobs"
 UPDATE_SETTINGS_FILE = DATA_DIR / "update_settings.json"
 UPDATE_STATE_FILE = DATA_DIR / "update_state.json"

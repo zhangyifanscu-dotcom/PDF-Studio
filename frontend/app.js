@@ -212,6 +212,7 @@
   let lastFocusBeforeModal = null;
   let onboardingStep = 0;
   let onboardingLastFocus = null;
+  let onboardingCompletedThisSession = false;
 
   function rememberFile(file) {
     if (!file || !file.file_id) return file;
@@ -4184,9 +4185,11 @@
       : '<div class="update-notes"><span class="update-notes-empty">该版本没有填写更新说明。</span></div>';
     const asset = result.preferred_asset;
     const actions = [];
-    actions.push(`<button class="btn btn-primary btn-sm" id="updateApplyBtn" type="button">${icon(frozen ? 'download' : 'refresh')}<span>${frozen ? '下载安装包' : '一键更新'}</span></button>`);
+    if (!frozen || (asset && result.can_apply !== false)) {
+      actions.push(`<button class="btn btn-primary btn-sm" id="updateApplyBtn" type="button">${icon(frozen ? 'download' : 'refresh')}<span>${frozen ? '下载安装包' : '一键更新'}</span></button>`);
+    }
     if (!isCommit && asset && !frozen) {
-      const assetLabel = asset.kind === 'exe' ? '下载安装包 (.exe)' : '下载 Release 附件 (.zip)';
+      const assetLabel = '下载安装包 (.' + asset.kind + ')';
       actions.push(`<button class="btn btn-ghost btn-sm" id="updateInstallerBtn" type="button">${icon('download')}<span>${escapeHtml(assetLabel)}</span></button>`);
     }
     const external = updateExternalLink(result.html_url, isCommit ? '前往 GitHub 查看提交' : '前往 GitHub 发布页');
@@ -4200,6 +4203,7 @@
           <span class="update-result-meta">${metaParts.join(' · ')}</span>
         </div>
       </div>
+      ${frozen && !asset ? escapeHtml(result.message) : ''}
       ${notesHtml}
       <div class="update-result-actions">${actions.join('')}</div>`;
     const applyBtn = byId('updateApplyBtn');
@@ -4477,6 +4481,23 @@
     }
   }
 
+  // 关闭教程（跳过 / 开始使用 / 关闭按钮 / Esc / 遮罩）时同时持久化到后端数据目录。
+  // localStorage 按 origin（含随机端口）隔离，换端口后就再也读不到，不能作为唯一存储。
+  function persistOnboardingCompleted() {
+    onboardingCompletedThisSession = true;
+    rememberOnboardingSeen();
+    try {
+      api('/api/ui/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ onboarding_completed: true }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch (error) {
+      /* 后端暂时不可用时保留 localStorage 标记，不阻塞关闭教程 */
+    }
+  }
+
   function onboardingIsOpen() {
     const backdrop = byId('onboardingBackdrop');
     return Boolean(backdrop && !backdrop.classList.contains('hidden'));
@@ -4562,7 +4583,7 @@
   function closeOnboarding() {
     const backdrop = byId('onboardingBackdrop');
     if (!backdrop || backdrop.classList.contains('hidden')) return;
-    rememberOnboardingSeen();
+    persistOnboardingCompleted();
     backdrop.classList.add('hidden');
     setOnboardingBackgroundInert(false);
     const restore = onboardingLastFocus;
@@ -4582,9 +4603,80 @@
     }, 0);
   }
 
-  function maybeOpenOnboarding() {
-    if (onboardingWasSeen()) return;
+  async function maybeOpenOnboarding({ startupFile = false } = {}) {
+    if (onboardingCompletedThisSession) return;
+    let completed = onboardingWasSeen();
+    try {
+      const settings = await api('/api/ui/settings');
+      if (settings && typeof settings.onboarding_completed === 'boolean') {
+        completed = settings.onboarding_completed;
+        if (completed) rememberOnboardingSeen();
+      }
+    } catch (error) {
+      /* 后端不可用时回退到 localStorage（同一 origin 内仍然有效） */
+    }
+    if (onboardingCompletedThisSession || startupFile || completed || onboardingIsOpen()) return;
     openOnboarding();
+  }
+
+  function startupStagedIdFromLocation() {
+    try {
+      const params = new URLSearchParams(window.location.search || '');
+      const raw = (params.get('startup_file') || '').trim();
+      return /^[0-9a-f]{32}$/.test(raw) ? raw : '';
+    } catch (error) {
+      return '';
+    }
+  }
+
+  function startupFileNameFromResponse(response) {
+    const header = (response && response.headers && response.headers.get('content-disposition')) || '';
+    const encoded = /filename\*\s*=\s*utf-8''([^;]+)/i.exec(header);
+    const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(header);
+    const raw = encoded ? encoded[1] : plain ? plain[1] : '';
+    if (!raw) return 'startup.pdf';
+    const cleaned = raw.trim().replace(/^"|"$/g, '');
+    try {
+      return decodeURIComponent(cleaned) || 'startup.pdf';
+    } catch (error) {
+      return cleaned || 'startup.pdf';
+    }
+  }
+
+  async function openStartupStagedPdf(stagedId) {
+    const id = String(stagedId || '').trim();
+    if (!/^[0-9a-f]{32}$/.test(id)) return false;
+    setBusy(true, '正在打开 PDF', '正在载入启动文件…');
+    try {
+      let response;
+      try {
+        response = await fetch('/api/desktop/staged/' + encodeURIComponent(id), { cache: 'no-store' });
+      } catch (error) {
+        throw new Error('无法连接本地服务，请确认 PDF Studio 仍在运行');
+      }
+      if (!response.ok) {
+        let message = '';
+        try {
+          const payload = await response.json();
+          if (payload && typeof payload === 'object') {
+            if (typeof payload.detail === 'string') message = payload.detail;
+            else if (typeof payload.message === 'string') message = payload.message;
+          }
+        } catch (error) {
+          /* 非 JSON 错误响应 */
+        }
+        throw new Error(message || '启动文件不存在或已过期，请重新打开该 PDF');
+      }
+      const blob = await response.blob();
+      const name = startupFileNameFromResponse(response);
+      const file = new File([blob], name, { type: blob.type || 'application/pdf' });
+      return await openReaderFile(file, { skipBusy: true });
+    } catch (error) {
+      toast(error.message || '无法打开启动 PDF 文件', 'error', 6000);
+      return false;
+    } finally {
+      setBusy(false);
+    }
   }
 
   function trapOnboardingFocus(event) {
@@ -4761,7 +4853,7 @@
     });
   }
 
-  function init() {
+  async function init() {
     initGlobalEvents();
     initReader();
     initWord();
@@ -4779,7 +4871,12 @@
     loadEngines(false);
     loadAiSettings(false);
     loadUpdateSettings();
-    maybeOpenOnboarding();
+    const startupStagedId = startupStagedIdFromLocation();
+    if (startupStagedId) {
+      // 桌面“打开方式”直接传入的 PDF：先打开文档，不自动弹出新手教程打断阅读。
+      await openStartupStagedPdf(startupStagedId);
+    }
+    await maybeOpenOnboarding({ startupFile: Boolean(startupStagedId) });
   }
 
   if (document.readyState === 'loading') {

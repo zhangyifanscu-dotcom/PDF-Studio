@@ -1,6 +1,6 @@
 # PDF Studio — 全能 PDF 转换与阅读器
 
-PDF Studio 是一款面向 Windows 的本地离线桌面应用：内置高清 PDF 阅读器，支持 Word / PPT 与 PDF 双向转换、多格式图片合成 PDF、PDF 转长图、本地离线 OCR（RapidOCR）与可搜索双层 PDF、本机转换历史管理，以及可选的 OpenAI 兼容 AI 总结与文档问答。
+PDF Studio 是一款面向 Windows 和 macOS 的本地离线桌面应用：内置高清 PDF 阅读器，支持 Word / PPT 与 PDF 双向转换、多格式图片合成 PDF、PDF 转长图、本地离线 OCR（RapidOCR）与可搜索双层 PDF、本机转换历史管理，以及可选的 OpenAI 兼容 AI 总结与文档问答。
 
 阅读、转换、OCR 与双层 PDF 全部在本机完成，**不加载 CDN、不需要 Node.js 构建，也不依赖云端转换服务**。只有你主动使用 AI 总结 / 问答并配置服务商后，所选文档的文本才会发送给你指定的 AI 服务；默认未配置 Key，不会发起任何 AI 请求（详见下方“隐私与 AI 数据边界”）。
 
@@ -157,12 +157,12 @@ PDF Studio 是一款面向 Windows 的本地离线桌面应用：内置高清 PD
 - 首次打开应用会自动弹出 4 步入门教程（欢迎、阅读、互转与 OCR、AI 与更新），插画全部为本地内联 SVG；可点击步骤圆点或使用左右方向键切换，`Esc` 关闭。关闭后写入 `localStorage` 标记 `pdf_studio_onboarding_v1`，后续启动不再自动弹出。
 - 可随时在「关于软件」页面点击「查看入门教程」重新打开。
 - 自动更新卡片只保留版本号、上次检查时间、状态徽章、「启动时自动检查更新」开关与「检查更新」按钮；切换开关后即时调用 `PUT /api/update/settings` 保存 `auto_check`，无需再点保存。
-- 点击「检查更新」直接调用 `POST /api/update/check`（不携带仓库 / 渠道 / 分支 / Token 草稿），由后端使用内置仓库与已保存配置；检测到新版本时展示版本号、发布时间、更新日志、「一键更新」与「前往 GitHub 发布页」。
+- 点击「检查更新」直接调用 `POST /api/update/check`（不携带仓库 / 渠道 / 分支 / Token 草稿），由后端使用内置仓库与已保存配置；检测到新版本时展示版本号、发布时间、更新日志、「前往 GitHub 发布页」。源码版提供「一键更新」，安装版有匹配附件时提供「下载安装包」。
 
 ### 桌面特性
 
 - 后台线程启动本地 FastAPI / Uvicorn 服务，监听 `127.0.0.1` 的随机空闲端口。
-- 通过 pywebview 打开原生 Windows 窗口，使用 Edge WebView2（Chromium）渲染界面。
+- 通过 pywebview 打开原生窗口。Windows 使用 Edge WebView2，macOS 使用 Cocoa 和 WKWebView。
 - 通过 pywebview JS API 提供：
   - 原生「另存为」文件对话框并复制输出文件（`save_as`）；
   - 在资源管理器中打开输出目录（`open_output_folder`）；
@@ -211,9 +211,9 @@ PDF Studio 是一款面向 Windows 的本地离线桌面应用：内置高清 PD
 
 ## 环境要求
 
-- Windows 10 / 11 64 位（COM 自动化与 pywebview 桌面窗口仅 Windows 支持）。
+- Windows 10 / 11 64 位或 macOS。仅 Windows 支持 COM 自动化。
 - Python 3.12，安装时建议勾选 `Add python.exe to PATH`。
-- Microsoft Edge WebView2 Runtime（Windows 11 通常已内置；Windows 10 如缺失请安装 Evergreen Runtime）。
+- Windows 需要 Microsoft Edge WebView2 Runtime（Windows 11 通常已内置；Windows 10 如缺失请安装 Evergreen Runtime）。
 - Word / PPT 转 PDF 需要至少一种本机办公引擎：
   - Microsoft Office（Word 与 PowerPoint）；
   - WPS Office（WPS 文字与 WPS 演示）；
@@ -277,7 +277,7 @@ py -3.12 -m venv .venv
 
 ## 数据目录与隐私
 
-默认工作根目录为项目目录（打包后为可执行文件所在目录），数据位于：
+默认工作根目录为项目目录（Windows 便携版为可执行文件所在目录，macOS 安装版为用户的 Application Support 目录），数据位于：
 
 ```text
 data/
@@ -427,7 +427,7 @@ SSE 响应使用标准 `event: <type>` + `data: <JSON>\n\n` 分帧；`/api/ai/*`
 .\.venv\Scripts\python.exe -m pytest -v tests/test_ai_ocr.py
 ```
 
-`tests/conftest.py` 通过 `PDF_STUDIO_DATA_DIR` 为整次 pytest 会话创建独立临时数据目录，不会污染真实 `data/`；各测试文件共享该会话临时目录，测试之间可独立运行也可一起运行。当前完整套件共 **117 项**：基础转换 / 阅读器 21 项（`tests/test_converters.py`）、OCR / AI 17 项（`tests/test_ai_ocr.py`）、GitHub 更新器与桌面桥接 65 项（`tests/test_updater.py` + `tests/test_desktop_bridge.py`）、数据目录决策与窗口态启动 14 项（`tests/test_config_paths.py` + `tests/test_windowed_stdio.py`）。安装程序构建脚本默认会运行其中较快的更新器 + 桌面桥接 65 项作为回归门禁（另有 2 个发布/安装验证脚本见下文）。
+`tests/conftest.py` 通过 `PDF_STUDIO_DATA_DIR` 为整次 pytest 会话创建独立临时数据目录，不会污染真实 `data/`；各测试文件共享该会话临时目录，测试之间可独立运行也可一起运行。Windows 构建脚本会先运行更新器与桌面桥接测试。
 
 > `pytest.ini` 关闭了 pytest 的 faulthandler 插件：PowerPoint 正常退出后，pywin32 释放 COM 代理时会触发由 COM 层处理的首次 RPC 异常，faulthandler 会把它打印成 `Windows fatal exception` 噪声（测试进程仍正常退出且 PDF 有效）。关闭该可选诊断插件后测试输出更清晰；如需诊断超时，可临时传入 `-p faulthandler`。
 
@@ -453,7 +453,29 @@ SSE 响应使用标准 `event: <type>` + `data: <JSON>\n\n` 分帧；`/api/ai/*`
 
 > OCR / AI 测试要点：`tests/test_ai_ocr.py` 使用真实 `rapidocr-onnxruntime` 对**测试运行时用 Windows 中文字体动态生成的图片 / 扫描 PDF**做推理（本机使用微软雅黑 / 黑体 / 宋体；可用环境变量 `PDF_STUDIO_OCR_TEST_FONT` 指定字体文件），不是打桩；首次加载模型与多页推理会花费数十秒，建议给 pytest 足够时间。AI 测试不调用任何付费 API：会话级 fixture 在本机 `127.0.0.1` 随机端口启动一个支持流式 SSE 与普通 JSON 的 mock OpenAI 兼容服务，记录并断言请求内容和调用次数。长文 Map-Reduce、自动 OCR、多轮问答与导出都在该 mock 上验证；**没有使用真实 DeepSeek / Qwen / 智谱 / Kimi / OpenAI / Ollama 账号做联网验收**。另外使用 Playwright（仅开发验证，不在 requirements/pytest 内）对 Web 模式做过新功能界面端到端冒烟。
 
-## 构建安装程序与卸载
+## 在 macOS 构建与安装
+
+在 macOS 上安装 Python 3.12，在项目根目录运行以下命令。
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt pyinstaller
+bash installer/build_macos.sh
+```
+
+脚本用 Pillow 生成 ICNS 和 1024 像素 PNG，用 PyInstaller 打包 `dist/PDF Studio.app`，以 `--web --no-browser` 在临时数据目录检查健康接口、版本和冻结态，再用 `hdiutil` 制作并校验 `dist/PDFStudio-<version>-macOS-<arch>.dmg`。每次构建只包含运行 Python 的架构。打开镜像后将应用拖入 Applications。当前流程没有配置 Developer ID 签名和 Apple 公证，下载后可能遇到 Gatekeeper 拦截。
+
+安装版默认使用 `~/Library/Application Support/PDF Studio/data`。Windows 安装目录只读时回退到 `%LOCALAPPDATA%\PDF Studio\data`，其他系统只读时回退到 `~/.local/share/PDF Studio/data`。仍可设置 `PDF_STUDIO_HOME` 或 `PDF_STUDIO_DATA_DIR`。macOS 的 Word / PPT 转 PDF 需要另装 LibreOffice，程序会检测 `/Applications/LibreOffice.app/Contents/MacOS/soffice` 和 PATH 里的 `soffice`。
+
+## GitHub Actions 双端发布
+
+`.github/workflows/release.yml` 使用 Python 3.12 在 Windows 和 macOS 上分别构建并上传安装包。
+
+1. 在 `backend/config.py` 更新 `APP_VERSION` 并提交。例如版本为 `1.0.1` 时，在对应提交上运行 `git tag v1.0.1` 和 `git push origin v1.0.1`。
+2. 两端构建成功且文件名与标签版本一致后，发布任务用 `contents: write` 创建或更新 Release，自动生成说明并上传 Windows EXE 和 macOS DMG。
+3. 在 Actions 的 **Build and release PDF Studio** 中手动运行，默认只上传构建产物。需要补发时选择已有的 `v*` 标签并勾选 `publish`。分支运行始终跳过发布。
+
+## Windows 构建安装程序与卸载
 
 Windows 发行版由两层组成：PyInstaller `onedir` 主程序目录 + Inno Setup 6 安装程序（内含标准 Windows 卸载程序）。**版本号的唯一事实来源是 `backend/config.py` 的 `APP_VERSION`**；主程序文件版本资源、安装程序文件名、Windows「设置 → 应用」中显示的版本都由它派生。每次升级版本只需修改 `APP_VERSION` 后重新运行一键构建。
 
@@ -493,7 +515,7 @@ winget install --id JRSoftware.InnoSetup -e --silent --accept-package-agreements
 1. **图标**：`installer\generate_icon.py --verify` → 重新生成 `assets\pdf_studio.ico`（6 个尺寸）与预览图；
 2. **主程序**：`python -m PyInstaller ... installer\pdf_studio.spec` → `dist\PDFStudio\`；
 3. **冻结态冒烟**：启动 `dist\PDFStudio\PDFStudio.exe --web --no-browser --port <空闲端口>`（使用独立临时 `PDF_STUDIO_DATA_DIR`），校验 `GET /api/health`、`GET /`、`GET /api/engines`、`GET /api/update/settings` 均为 200 且版本 / `frozen=true` / 默认仓库正确，随后关闭并确认无残留进程；
-4. **回归测试**：`.venv\Scripts\python.exe -m pytest -q tests/test_updater.py tests/test_desktop_bridge.py`（65 项，约 9 秒）；
+4. **回归测试**：`.venv\Scripts\python.exe -m pytest -q tests/test_updater.py tests/test_desktop_bridge.py`；
 5. **安装程序**：`ISCC.exe /DMyAppVersion=<version> /DMyAppVersionQuad=<x.x.x.0> installer\pdf_studio.iss` → `dist\PDFStudio-Setup-<version>.exe`，最后打印产物大小与 SHA256。
 
 可选参数：
@@ -592,17 +614,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\test_installer.ps1
 
 ### 与 GitHub 自动更新的衔接
 
-- 冻结态下「检查更新 / 下载更新」走 `installer` 模式：`update_service._apply_installer_update` 从 GitHub Release 附件中挑选**第一个 `.exe`**，下载到 `data\updates\`，界面提示用户打开所在目录并运行安装程序（不会静默覆盖程序文件）。
-- 发布新版本时：只上传一个 `.exe` 资产 `PDFStudio-Setup-<version>.exe`（可另附 `.zip` 源码包；**不要再上传其它 `.exe` 资产**，否则可能被优先选中），Release tag 建议为 `v<version>`，并确认 `backend/config.py` 的 `APP_VERSION` 已更新（`GET /api/update/settings` 的 `current_version` 取自它）。发布示例：
+安装版只检查正式 Release。仓库没有正式版本时显示已是最新版本。新版本缺少适用的安装包时，可前往 GitHub 发布页查看。源码版的自动渠道仍可回退到分支提交。
 
-```powershell
-gh release create v1.0.1 dist\PDFStudio-Setup-1.0.1.exe --title "PDF Studio 1.0.1" --notes "更新说明"
-# 或向已有 Release 追加资产：
-gh release upload v1.0.1 dist\PDFStudio-Setup-1.0.1.exe
-```
-
-- 用户运行下载的安装程序后：默认沿用原安装目录（`UsePreviousAppDir`），Restart Manager 自动关闭正在运行的 PDF Studio，`data\` 下的数据保持不变，安装完成后由「安装完成后立即运行」任务启动新版本。升级安装不会改变仓库 / 更新设置。
-- `tests/test_updater.py` 覆盖了 Release 资产筛选、安装包下载与 `last_installer` 状态等更新器逻辑；本次没有向真实 GitHub 发布 Release 做端到端下载验证（需要仓库写权限），也没有进行代码签名。
+Windows 依次选择 EXE、MSI、ZIP。macOS 优先选择当前架构的 DMG，再尝试通用 DMG、PKG、ZIP。发布时请在文件名中标明系统和架构，避免将源码作为无标识 ZIP 附件上传。下载文件保存在 `data/updates/`。退出应用后，在 Windows 运行安装程序，或在 macOS 打开 DMG 并拖入 Applications 替换旧版。
 
 ### 卸载说明
 
@@ -641,7 +655,6 @@ gh release upload v1.0.1 dist\PDFStudio-Setup-1.0.1.exe
 - **`--web` 调试模式**：不提供原生文件对话框，保存操作变为浏览器下载；桌面模式才启用 pywebview 的「另存为」对话框。
 - **资源目录清理**：输出文件不会自动删除；历史只保留最近 500 条记录。阅读器打开文档的本地副本会保留在 `data/uploads/readers`（用于会话渲染与快捷转换），普通转换的临时上传文件会在完成后自动删除；如需释放空间可手动清理 `data/uploads/readers`。
 - **安装程序 / 代码签名 / 运行环境**：安装程序仅支持 64 位 Windows 10 1809+ / Windows 11；**未做代码签名**，SmartScreen 可能提示「未知发布者」。安装程序不会联网安装 WebView2 Runtime——桌面窗口依赖系统已有的 Microsoft Edge WebView2 Runtime（Windows 11 一般已内置；Windows 10 如缺失请先安装 Evergreen Runtime，Web 调试模式不受影响）。
-- **GitHub 自动更新的 Release 资产**：冻结态的「下载安装包」更新依赖 Release 中**第一个 `.exe` 附件**作为安装包（即 `PDFStudio-Setup-<version>.exe`）。同一 Release 中不要再上传其它 `.exe`（例如便携版或独立卸载器），否则可能被优先选中；`.zip` 源码包不受影响。本次未实际发布 Release 做端到端升级验证（资产筛选 / 下载 / 状态记录由 `tests/test_updater.py` 的 Mock 与本地安装包沙箱验证覆盖）。
 - **单进程本地服务**：uvicorn 监听 `127.0.0.1`，不支持多人远程访问；这是桌面本地应用的隐私边界设计。
 
 ## 许可与第三方组件

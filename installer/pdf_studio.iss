@@ -126,6 +126,15 @@ Name: "{autoprograms}\{#MyAppName}\{cm:UninstallProgram,{#MyAppName}}"; Filename
 ; 桌面快捷方式（可选任务 desktopicon，默认未勾选）
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Comment: "{cm:AppComment}"; Tasks: desktopicon
 
+[Registry]
+; 注册为 .pdf 的“打开方式”候选（每用户安装写 HKCU\Software\Classes，所有用户安装写 HKLM）。
+; 这样资源管理器“打开方式 / 选择其他应用”能识别名称与图标，并把文件路径以 "%1" 传给程序；
+; app.py 会读取该位置参数并在阅读器中直接打开文档。卸载时 uninsdeletekey 自动清理。
+Root: HKA; Subkey: "Software\Classes\Applications\PDFStudio.exe"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "PDF Studio"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\PDFStudio.exe\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\PDFStudio.exe,0"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\PDFStudio.exe\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\PDFStudio.exe"" ""%1"""; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\Applications\PDFStudio.exe\SupportedTypes"; ValueType: string; ValueName: ".pdf"; ValueData: ""; Flags: uninsdeletekey
+
 [Run]
 ; 安装完成后立即运行（可选任务 runapp；runasoriginaluser 避免以管理员身份启动）。
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchAfterInstall}"; Flags: nowait skipifsilent runasoriginaluser; Tasks: runapp

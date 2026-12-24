@@ -30,6 +30,8 @@ from backend.services import update_service
 def update_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """隔离 update 配置、状态、下载目录与“应用目录”。"""
 
+    monkeypatch.setattr(update_service.sys, "platform", "win32")
+    monkeypatch.setattr(update_service.platform, "machine", lambda: "AMD64")
     data_dir = tmp_path / "data"
     app_dir = tmp_path / "app"
     app_dir.mkdir(parents=True)
@@ -1106,3 +1108,87 @@ def test_apply_update_installer_requires_release_asset(update_env: Path) -> None
             )
     assert exc_info.value.code == "installer_not_available"
     assert ".exe" in exc_info.value.message or "安装包" in exc_info.value.message
+
+@pytest.mark.parametrize("channel", ["auto", "release", "source"])
+@pytest.mark.parametrize("status", [404, 403])
+def test_frozen_without_release(update_env, monkeypatch, channel, status):
+    monkeypatch.setattr(config, "IS_FROZEN", True)
+
+    def handler(request):
+        assert request.url.path.endswith("/releases/latest")
+        if request.url.host == "api.github.com":
+            return httpx.Response(status, text="API rate limit exceeded")
+        return httpx.Response(302, headers={"Location": "/acme/pdf-studio/releases"})
+
+    with make_client(handler) as client:
+        result = update_service.check_for_update({"repo": "acme/pdf-studio", "channel": channel}, client=client)
+    assert result["ok"] and not result["has_update"] and not result["can_apply"]
+    assert "尚未发布" in result["message"]
+    assert not update_service.get_public_settings()["last_result"]["update_available"]
+
+
+def test_frozen_missing_installer(update_env, monkeypatch):
+    monkeypatch.setattr(config, "IS_FROZEN", True)
+    assets = [{"name": name, "browser_download_url": "https://github.com/a"}
+              for name in ("macOS.zip", "app.dmg")]
+    with make_client(lambda _: httpx.Response(200, json=release_json("v2.0.0", assets=assets))) as client:
+        options = {"repo": "acme/pdf-studio"}
+        result = update_service.check_for_update(options, client=client)
+        assert result["has_update"] and not result["can_apply"]
+        with pytest.raises(PDFStudioError) as error:
+            update_service.apply_update(options, client=client)
+    assert result["message"] == error.value.message
+    assert "前往 GitHub 发布页" in result["message"] and "源码更新" not in result["message"]
+
+
+@pytest.mark.parametrize("arch", ["arm64", "x86_64"])
+@pytest.mark.parametrize("limited", [True, False])
+def test_macos_release_assets(update_env, monkeypatch, arch, limited):
+    monkeypatch.setattr(config, "IS_FROZEN", True)
+    monkeypatch.setattr(update_service.sys, "platform", "darwin")
+    monkeypatch.setattr(update_service.platform, "machine", lambda: arch)
+    names = ["setup.exe", "app.zip", "app.pkg", "app.dmg", "app-arm64.dmg", "app-x86_64.dmg"]
+    base = "/acme/pdf-studio/releases"
+
+    def handler(request):
+        if request.url.host == "api.github.com":
+            if limited:
+                return httpx.Response(403, text="API rate limit exceeded")
+            assets = [{"name": n, "browser_download_url": "https://github.com/" + n} for n in names]
+            return httpx.Response(200, json=release_json("v2.0.0", assets=assets))
+        if request.url.path.endswith(f"/app-{arch}.dmg"):
+            return httpx.Response(200, content=b"mock dmg")
+        if request.url.path.endswith("/latest"):
+            return httpx.Response(302, headers={"Location": base + "/tag/v2.0.0"})
+        if "/expanded_assets/" in request.url.path:
+            return httpx.Response(200, text="".join(f'<a href="{base}/download/v2.0.0/{n}"></a>' for n in names))
+        assert request.url.path.endswith("/releases.atom")
+        return httpx.Response(200, text="<feed/>")
+
+    with make_client(handler) as client:
+        result = update_service.check_for_update({"repo": "acme/pdf-studio"}, client=client)
+        downloaded = update_service.apply_update({"repo": "acme/pdf-studio"}, client=client)
+    path = Path(downloaded["installer_path"])
+    assert path.suffix == ".dmg" and path.read_bytes() == b"mock dmg"
+    assert update_service.get_last_installer_path() == path
+    assert result["can_apply"] and result["preferred_asset"]["name"] == f"app-{arch}.dmg"
+    assert [a["name"] for a in result["assets"]] == names
+
+
+@pytest.mark.parametrize("system,names,expected", [
+    ("win32", ["app.zip", "app.msi", "app.exe"], "app.exe"),
+    ("win32", ["app.zip", "app.msi"], "app.msi"),
+    ("darwin", ["app.zip", "app.pkg", "app.dmg", "app-arm64.dmg"], "app.dmg"),
+    ("darwin", ["app.zip", "app.pkg", "app-arm64.dmg"], "app.pkg"),
+    ("darwin", ["windows.zip", "app-arm64.dmg", "macOS.zip"], "macOS.zip"),
+])
+def test_installer_fallback_order(update_env, monkeypatch, system, names, expected):
+    monkeypatch.setattr(update_service.sys, "platform", system)
+    assets = update_service._parse_assets([{"name": n, "browser_download_url": n} for n in names])
+    assert update_service._preferred_asset(assets)["name"] == expected
+
+
+def test_frozen_ignores_cached_commit(update_env, monkeypatch):
+    update_service._store_check_summary({"source": "commit", "has_update": True})
+    monkeypatch.setattr(config, "IS_FROZEN", True)
+    assert update_service.get_public_settings()["last_result"] is None

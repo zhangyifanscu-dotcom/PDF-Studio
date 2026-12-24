@@ -8,6 +8,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -101,6 +102,16 @@ def stage_desktop_files(paths: list[Path]) -> list[dict[str, Any]]:
         for item, path in zip(files, paths):
             _staged[item["staged_id"]] = (path, now + _STAGED_TTL)
     return files
+
+
+def stage_desktop_file(path: Path) -> dict[str, Any]:
+    """登记单个本地文件（原生选择对话框 / 桌面“打开方式”启动参数共用）。
+
+    只返回不透明的 staged_id 与展示元数据，前端无法借此读取任意路径；
+    实际读取只能通过受控的 ``/api/desktop/staged/{staged_id}`` 接口。
+    """
+
+    return stage_desktop_files([Path(path)])[0]
 
 
 def find_staged(staged_id: str) -> Path:
@@ -254,14 +265,14 @@ def reveal_path(path: Path | str) -> None:
 
     target = Path(path).resolve()
     try:
-        if os.name == "nt":
+        if sys.platform == "win32":
             if target.is_dir():
                 os.startfile(str(target))  # type: ignore[attr-defined]
             elif target.exists():
                 subprocess.Popen(["explorer.exe", "/select,", str(target)])
             else:
                 raise FileNotFoundError(str(target))
-        elif sys_platform() == "darwin":
+        elif sys.platform == "darwin":
             if target.is_dir():
                 subprocess.Popen(["open", str(target)])
             else:
@@ -271,9 +282,3 @@ def reveal_path(path: Path | str) -> None:
             subprocess.Popen(["xdg-open", str(folder)])
     except OSError as exc:
         raise PDFStudioError(f"无法打开所在文件夹：{exc}", code="reveal_failed", status_code=500) from exc
-
-
-def sys_platform() -> str:
-    import sys
-
-    return sys.platform

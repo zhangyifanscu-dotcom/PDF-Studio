@@ -135,10 +135,17 @@ def _find_libreoffice() -> list[str]:
     env_path = os.environ.get("PDF_STUDIO_SOFFICE") or os.environ.get("SOFFICE_PATH")
     if env_path and Path(env_path).exists():
         candidates.append(str(Path(env_path).resolve()))
-    for name in ("soffice", "soffice.com", "soffice.exe"):
+    if sys.platform == "darwin":
+        bundled = Path("/Applications/LibreOffice.app/Contents/MacOS/soffice")
+        if bundled.is_file():
+            candidates.append(str(bundled))
+    names = ("soffice", "soffice.com", "soffice.exe") if sys.platform == "win32" else ("soffice",)
+    for name in names:
         found = shutil.which(name)
         if found:
             candidates.append(found)
+    if sys.platform != "win32":
+        return list(dict.fromkeys(candidates))
     roots = [
         os.environ.get("ProgramFiles", r"C:\Program Files"),
         os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
@@ -167,7 +174,7 @@ def _detect_candidates(definitions: tuple[dict[str, Any], ...], libreoffice_path
         engine = dict(definition)
         prog_ids = tuple(definition.get("prog_ids", ()))
         if definition["kind"] == "com":
-            registered = [progid for progid in prog_ids if _progid_registered(progid)]
+            registered = [progid for progid in prog_ids if sys.platform == "win32" and _progid_registered(progid)]
             engine["registered_prog_ids"] = registered
             engine["prog_id"] = registered[0] if registered else None
             engine["available"] = bool(registered)

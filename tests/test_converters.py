@@ -342,6 +342,18 @@ def test_health_engines_and_frontend(client: TestClient) -> None:
     assert "pdf_studio_onboarding_v1" in js.text
     assert "/api/update/check" in js.text
     assert "/api/update/settings" in js.text
+
+    # 入门教程完成状态由后端跨端口持久化；桌面“打开方式”通过 startup_file 暂存 ID 载入 PDF。
+    ui_settings = client.get("/api/ui/settings")
+    assert ui_settings.status_code == 200
+    assert isinstance(ui_settings.json()["onboarding_completed"], bool)
+    for marker in (
+        "/api/ui/settings",
+        "onboarding_completed",
+        "startup_file",
+        "/api/desktop/staged/",
+    ):
+        assert marker in js.text, f"frontend/app.js 缺少桌面启动/偏好标记：{marker}"
     assert "开始使用" in js.text
     for retired in (
         "updateRepo",

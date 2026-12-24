@@ -5,18 +5,34 @@ const vm = require('node:vm');
 
 // 在初始化页面前导出闭包内函数，避免测试依赖完整 DOM。
 const source = fs.readFileSync(require.resolve('../frontend/app.js'), 'utf8');
-function setup(api) {
+function setup(api, { search = '', fetchImpl = async (url) => new Response(url) } = {}) {
   const picker = { click() { this.clicked = true; } };
+  const memory = new Map();
+  const localStorage = {
+    getItem: (key) => (memory.has(key) ? memory.get(key) : null),
+    setItem: (key, value) => { memory.set(key, String(value)); },
+  };
   const context = {
-    window: { pywebview: { api }, isSecureContext: true },
-    document: { getElementById: () => picker },
+    window: {
+      pywebview: { api },
+      isSecureContext: true,
+      location: { search, href: 'http://127.0.0.1:12345/' + search },
+    },
+    document: { getElementById: (id) => (id === 'onboardingBackdrop'
+      ? { classList: { contains: () => true } }
+      : picker) },
     navigator: { clipboard: {} },
-    File, picker,
-    fetch: async (url) => new Response(url),
+    File, picker, localStorage, URLSearchParams,
+    fetch: fetchImpl,
+    __onboardingOpens: 0,
   };
   vm.runInNewContext(source.replace(/  if \(document.readyState === 'loading'\)[\s\S]*$/, `
     toast = () => {};
+    onboardingIsOpen = () => false;
+    openOnboarding = () => { globalThis.__onboardingOpens += 1; };
     Object.assign(globalThis, { pickFile, desktopFileTypes, copyTextToClipboard,
+      startupStagedIdFromLocation, startupFileNameFromResponse,
+      maybeOpenOnboarding, persistOnboardingCompleted,
       change: files => filePickerCallback(files) });
   })();`), context);
   return context;
@@ -81,4 +97,67 @@ test('native clipboard first, browser fallback on failure', async () => {
     assert.ok(await ctx.copyTextToClipboard('文字'));
     assert.deepEqual(calls, ok ? ['文字'] : ['文字', 'web文字']);
   }
+});
+
+test('startup_file query accepts only an opaque staged id', () => {
+  const id = 'a1'.repeat(16);
+  assert.equal(setup(undefined, { search: '?startup_file=' + id }).startupStagedIdFromLocation(), id);
+  for (const search of ['', '?startup_file=', '?startup_file=../../secret.pdf', '?startup_file=' + 'g'.repeat(32)]) {
+    assert.equal(setup(undefined, { search }).startupStagedIdFromLocation(), '');
+  }
+});
+
+test('staged download filename is restored from Content-Disposition', () => {
+  const ctx = setup();
+  const header = "attachment; filename*=utf-8''%E6%B5%8B%E8%AF%95%20%E6%96%87%E6%A1%A3.pdf";
+  const response = { headers: { get: (name) => (name === 'content-disposition' ? header : null) } };
+  assert.equal(ctx.startupFileNameFromResponse(response), '测试 文档.pdf');
+  assert.equal(ctx.startupFileNameFromResponse({ headers: { get: () => null } }), 'startup.pdf');
+});
+
+test('onboarding auto-opens only when backend says incomplete and no PDF was passed', async () => {
+  const json = (value) => new Response(JSON.stringify(value), {
+    headers: { 'content-type': 'application/json' },
+  });
+  async function load({ completed, stored = '', startupFile = false, fail = false }) {
+    const urls = [];
+    const ctx = setup(undefined, {
+      fetchImpl: async (url) => {
+        urls.push(url);
+        if (fail) throw new Error('offline');
+        return json({ onboarding_completed: completed });
+      },
+    });
+    if (stored) ctx.localStorage.setItem('pdf_studio_onboarding_v1', stored);
+    await ctx.maybeOpenOnboarding({ startupFile });
+    return { opens: ctx.__onboardingOpens, urls };
+  }
+  assert.deepEqual(await load({ completed: false }), { opens: 1, urls: ['/api/ui/settings'] });
+  assert.equal((await load({ completed: true })).opens, 0);
+  // 后端为准：即使本机 localStorage 残留旧标记，只要未完成仍应弹出一次。
+  assert.equal((await load({ completed: false, stored: '1' })).opens, 1);
+  assert.equal((await load({ completed: false, startupFile: true })).opens, 0);
+  // 后端不可用时回退 localStorage。
+  assert.equal((await load({ fail: true })).opens, 1);
+  assert.equal((await load({ fail: true, stored: '1' })).opens, 0);
+});
+
+test('closing onboarding writes localStorage and PUTs the backend setting', async () => {
+  const calls = [];
+  const ctx = setup(undefined, {
+    fetchImpl: async (url, options = {}) => {
+      calls.push({ url, options });
+      return new Response(JSON.stringify({ onboarding_completed: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  ctx.persistOnboardingCompleted();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(ctx.localStorage.getItem('pdf_studio_onboarding_v1'), '1');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, '/api/ui/settings');
+  assert.equal(calls[0].options.method, 'PUT');
+  assert.deepEqual(JSON.parse(calls[0].options.body), { onboarding_completed: true });
 });

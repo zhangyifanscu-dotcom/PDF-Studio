@@ -298,10 +298,15 @@ def main() -> int:
     parser.add_argument("--output", type=Path, default=DEFAULT_ICO, help="ICO 输出路径")
     parser.add_argument("--preview", type=Path, default=DEFAULT_PREVIEW, help="预览图输出路径（空字符串则跳过）")
     parser.add_argument("--verify", action="store_true", help="生成后校验 ICO 中每个尺寸都能被 Pillow 读取")
+    parser.add_argument("--icns", action="store_true", help="同时生成 macOS ICNS 和 1024 像素 PNG")
     args = parser.parse_args()
 
     preview = args.preview if str(args.preview) else None
     build(args.output, preview)
+    if args.icns:
+        master = render_master()
+        master.save(args.output.with_name(args.output.stem + "_1024.png"))
+        master.save(args.output.with_suffix(".icns"), format="ICNS")
 
     if args.verify:
         with Image.open(args.output) as icon:

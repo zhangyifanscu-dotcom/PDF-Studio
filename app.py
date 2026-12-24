@@ -1,10 +1,14 @@
 """PDF Studio 桌面入口。
 
 默认流程：后台线程启动本地 FastAPI（随机空闲端口）→ 等待 /api/health 就绪 →
-pywebview 使用 Edge WebView2 打开原生 Windows 桌面窗口。
+pywebview 在 Windows 使用 Edge WebView2，在 macOS 使用 WKWebView。
 
 调试流程：``python app.py --web`` 仅启动本地服务，并自动用默认浏览器打开；
 配合 ``--no-browser`` 可用于自动化或手动访问控制台打印的地址。
+
+桌面关联：``PDFStudio.exe "C:\\path\\to\\文档.pdf"``（Windows“打开方式”/双击关联）
+会把首个存在的 `.pdf` 参数暂存为不透明的 ``staged_id``，通过启动 URL 的
+``startup_file`` 参数交给阅读器自动打开，前端只能按 ID 读取，无法指定任意路径。
 """
 
 from __future__ import annotations
@@ -14,6 +18,7 @@ import multiprocessing
 import os
 import shutil
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -22,6 +27,7 @@ import urllib.request
 import webbrowser
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import uvicorn
 
@@ -203,6 +209,10 @@ class DesktopApi:
         if not isinstance(text, str) or not text or "\x00" in text:
             return {"ok": False, "message": "剪贴板文本无效"}
         try:
+            if sys.platform == "darwin":
+                subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=True,
+                               env={**os.environ, "LC_ALL": "en_US.UTF-8"})
+                return {"ok": True}
             import win32clipboard
 
             win32clipboard.OpenClipboard()
@@ -239,6 +249,10 @@ class DesktopApi:
             ".jpg": "JPG 图片",
             ".jpeg": "JPEG 图片",
             ".png": "PNG 图片",
+            ".dmg": "macOS 磁盘映像",
+            ".pkg": "macOS 安装包",
+            ".exe": "Windows 应用程序",
+            ".msi": "Windows 安装包",
             ".zip": "ZIP 压缩包",
             ".txt": "纯文本文件",
             ".md": "Markdown 文档",
@@ -277,6 +291,11 @@ class DesktopApi:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="PDF Studio — 全能 PDF 转换与阅读器")
+    parser.add_argument(
+        "files",
+        nargs="*",
+        help="启动后自动打开的 PDF 文件（支持一个或多个；依次选择首个存在的 .pdf）",
+    )
     parser.add_argument("--web", action="store_true", help="不打开桌面窗口，仅启动本地 Web 服务供浏览器调试")
     parser.add_argument("--no-browser", action="store_true", help="与 --web 配合：不自动打开默认浏览器")
     parser.add_argument("--host", default="127.0.0.1", help="监听地址（默认 127.0.0.1，仅本机访问）")
@@ -285,13 +304,77 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _log_startup(message: str, *, error: bool = False) -> None:
+    print(f"[PDF Studio] {message}", file=sys.stderr if error else sys.stdout, flush=True)
+
+
+def resolve_startup_pdf(files: list[str] | tuple[str, ...] | None) -> tuple[Path | None, list[str]]:
+    """从命令行参数里选出首个存在的 ``.pdf`` 文件。
+
+    不存在的路径、目录与非 PDF 文件只产生提示文本，不抛异常 —— Windows
+    “打开方式”传入坏路径时也应正常打开主窗口。Windows/macOS 的 shell 已经
+    去掉了参数外层引号；这里再兜底剥离一次，兼容被直接拼成带引号的参数。
+    """
+
+    notes: list[str] = []
+    for raw in files or []:
+        text = str(raw or "").strip()
+        if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+            text = text[1:-1].strip()
+        if not text:
+            continue
+        candidate = Path(text).expanduser()
+        try:
+            is_file = candidate.is_file()
+        except OSError:
+            is_file = False
+        if not is_file:
+            notes.append(f"忽略启动参数（文件不存在）：{text}")
+            continue
+        if candidate.suffix.lower() != ".pdf":
+            notes.append(f"忽略启动参数（不是 PDF 文件）：{text}")
+            continue
+        try:
+            return candidate.resolve(), notes
+        except OSError:
+            return candidate.absolute(), notes
+    return None, notes
+
+
+def prepare_startup_file(files: list[str] | tuple[str, ...] | None) -> str | None:
+    """解析并暂存首个有效 PDF 启动参数，返回不透明的 ``staged_id``。"""
+
+    path, notes = resolve_startup_pdf(files)
+    for note in notes:
+        _log_startup(note, error=True)
+    if path is None:
+        return None
+    try:
+        staged = storage.stage_desktop_file(path)
+    except Exception as exc:  # 暂存失败也不能阻止主窗口正常启动
+        _log_startup(f"无法暂存启动文件“{path.name}”：{exc}", error=True)
+        return None
+    _log_startup(f"已登记启动文件：{path.name}")
+    return str(staged["staged_id"])
+
+
+def build_launch_url(base_url: str, staged_id: str | None = None) -> str:
+    """给本地服务地址附加受控的暂存文件 ID（永不暴露真实文件路径）。"""
+
+    if not staged_id:
+        return base_url
+    separator = "&" if "?" in base_url else "?"
+    return f"{base_url}{separator}startup_file={quote(str(staged_id), safe='')}"
+
+
 def _run_web_mode(server: LocalServer, args: argparse.Namespace) -> int:
     server.start()
     server.wait_until_ready()
-    print(f"[PDF Studio] Web 调试地址：{server.url}", flush=True)
+    launch_url = build_launch_url(server.url, getattr(args, "startup_staged_id", None))
+    print(f"[PDF Studio] Web 调试地址：{launch_url}", flush=True)
     print("[PDF Studio] 按 Ctrl+C 结束服务。", flush=True)
     if not args.no_browser:
-        timer = threading.Timer(0.6, lambda: webbrowser.open(server.url))
+        timer = threading.Timer(0.6, lambda: webbrowser.open(launch_url))
         timer.daemon = True
         timer.start()
     try:
@@ -327,7 +410,7 @@ def _run_desktop_mode(server: LocalServer, args: argparse.Namespace) -> int:
     storage_path.mkdir(parents=True, exist_ok=True)
     window = webview.create_window(
         APP_TITLE,
-        url=server.url,
+        url=build_launch_url(server.url, getattr(args, "startup_staged_id", None)),
         js_api=api,
         width=1420,
         height=900,
@@ -344,17 +427,18 @@ def _run_desktop_mode(server: LocalServer, args: argparse.Namespace) -> int:
         return 1
     api.bind(window)
     try:
+        gui = {"win32": "edgechromium", "darwin": "cocoa"}.get(sys.platform)
         webview.start(
-            gui="edgechromium",
+            **({"gui": gui} if gui else {}),
             debug=bool(args.debug),
             private_mode=False,
             storage_path=str(storage_path),
         )
     except Exception as exc:
-        print(f"[PDF Studio] 无法启动 Edge WebView2 桌面窗口：{exc}", file=sys.stderr, flush=True)
+        print(f"[PDF Studio] 无法启动桌面窗口：{exc}", file=sys.stderr, flush=True)
         print(
-            "[PDF Studio] 请确认已安装 Microsoft Edge WebView2 Runtime，"
-            "或改用 `python app.py --web` 在浏览器中访问。",
+            "[PDF Studio] " + ("请确认已安装 Microsoft Edge WebView2 Runtime，或" if sys.platform == "win32" else "")
+            + "改用 `python app.py --web` 在浏览器中访问。",
             file=sys.stderr,
             flush=True,
         )
@@ -382,6 +466,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.port < 0 or args.port > 65535:
         print("[PDF Studio] --port 必须在 0–65535 之间。", file=sys.stderr)
         return 2
+    # 在启动本地服务之前解析并暂存，确保窗口创建时 URL 已携带 startup_file。
+    args.startup_staged_id = prepare_startup_file(args.files)
     try:
         server = LocalServer(host=args.host, port=args.port, debug=args.debug)
         if args.web:

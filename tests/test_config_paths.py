@@ -26,7 +26,8 @@ def test_non_frozen_defaults_to_project_data(tmp_path: Path) -> None:
     assert fallback is False
 
 
-def test_frozen_writable_install_uses_portable_data(tmp_path: Path) -> None:
+def test_frozen_writable_install_uses_portable_data(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(config.sys, "platform", "win32")
     home = tmp_path / "Programs" / "PDF Studio"
     home.mkdir(parents=True)
     work, data, fallback = config._resolve_data_paths(
@@ -120,6 +121,7 @@ def test_writable_probe_returns_false_for_missing_directory(tmp_path: Path) -> N
 
 
 def test_localappdata_fallback_home_layout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(config.sys, "platform", "win32")
     local = tmp_path / "LocalAppData"
     monkeypatch.setenv("LOCALAPPDATA", str(local))
     assert config._local_appdata_dir() == local
@@ -162,3 +164,15 @@ def test_module_exports_are_resolved_absolute_paths() -> None:
     assert config.FALLBACK_HOME.name == "PDF Studio"
     assert config.USING_FALLBACK_DATA_DIR is False  # 测试会话由 conftest 显式设置 PDF_STUDIO_DATA_DIR
     assert Path(os.environ["PDF_STUDIO_DATA_DIR"]).resolve() == config.DATA_DIR
+    assert config.UI_SETTINGS_FILE.is_absolute()
+    assert config.UI_SETTINGS_FILE == config.DATA_DIR / "ui_settings.json"
+
+def test_macos_frozen_data(monkeypatch, tmp_path):
+    monkeypatch.setattr(config.sys, "platform", "darwin")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    fallback = config._local_appdata_dir() / "PDF Studio"
+    _, data, used = config._resolve_data_paths(
+        frozen=True, default_home=tmp_path, fallback_home=fallback,
+        env_home=None, env_data_dir=None, writable=lambda _: False,
+    )
+    assert used and data == tmp_path / "Library/Application Support/PDF Studio/data"

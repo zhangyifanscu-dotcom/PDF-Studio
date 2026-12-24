@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import json
 import os
+import platform
+import sys
 import re
 import shutil
 import stat
@@ -353,7 +355,14 @@ def _load_settings_unlocked() -> dict[str, Any]:
     if isinstance(raw.get("last_checked_at"), str):
         settings["last_checked_at"] = raw["last_checked_at"]
     if isinstance(raw.get("last_result"), dict):
-        settings["last_result"] = raw["last_result"]
+        last = raw["last_result"]
+        # 升级后忽略旧版遗留的提交提醒及没有安装包判定的缓存。
+        if not config.IS_FROZEN or (
+            last.get("source") == "release"
+            and "can_apply" in last
+            and last.get("current_version") == config.APP_VERSION
+        ):
+            settings["last_result"] = last
     return settings
 
 
@@ -722,6 +731,10 @@ def _public_get(client: httpx.Client, url: str, *, redirect: bool = False) -> ht
     return response
 
 
+_INSTALLERS = {"win32": ("exe", "msi", "zip"), "darwin": ("dmg", "pkg", "zip")}
+_SUFFIXES = tuple({f".{kind}" for kinds in _INSTALLERS.values() for kind in kinds})
+
+
 class _AssetParser(HTMLParser):
     def __init__(self, repo: str, tag: str):
         super().__init__()
@@ -743,7 +756,7 @@ class _AssetParser(HTMLParser):
         if not asset_path.startswith(self.tag_path):
             return
         name = asset_path[len(self.tag_path):]
-        if "/" in name or "\\" in name or not name.lower().endswith((".exe", ".zip")):
+        if "/" in name or "\\" in name or not name.lower().endswith(_SUFFIXES):
             return
         self.assets.append({"name": name, "browser_download_url": GITHUB_WEB + quote(path)})
 
@@ -846,6 +859,8 @@ def _fetch_update(client: httpx.Client, repo: str, channel: str, branch: str, to
     api = f"{GITHUB_API}/repos/{repo}"
     if source == "release":
         status, data, headers = _api_get_json(client, f"{api}/releases/latest", token)
+        if status == 404 and config.IS_FROZEN:
+            return "no_release", None
         if status == 404 and channel == "auto":
             source = "commit"
     if source == "commit":
@@ -865,6 +880,8 @@ def _fetch_update(client: httpx.Client, repo: str, channel: str, branch: str, to
             release = _public_release(client, repo)
             if release is not None:
                 return "release", release
+            if config.IS_FROZEN:
+                return "no_release", None
             if channel == "release":
                 raise PDFStudioError(
                     "仓库尚未发布正式 Release，请改用自动或源码分支渠道。",
@@ -887,7 +904,7 @@ def _parse_assets(raw_assets: Any) -> list[dict[str, Any]]:
         if not name or not browser_url:
             continue
         lower = name.lower()
-        kind = "exe" if lower.endswith(".exe") else "zip" if lower.endswith(".zip") else "other"
+        kind = lower.rpartition(".")[2] if lower.endswith(_SUFFIXES) else "other"
         try:
             size = int(raw.get("size") or 0)
         except (TypeError, ValueError):
@@ -906,11 +923,29 @@ def _parse_assets(raw_assets: Any) -> list[dict[str, Any]]:
 
 
 def _preferred_asset(assets: list[dict[str, Any]]) -> dict[str, Any] | None:
-    for kind in ("exe", "zip"):
-        for asset in assets:
-            if asset.get("kind") == kind:
-                return asset
-    return None
+    kinds = _INSTALLERS.get(sys.platform, ("zip",))
+    machine = platform.machine().lower()
+    arm = {"arm64", "aarch64"}
+    intel = {"x86_64", "amd64", "x64"}
+    native = arm if machine in arm else intel if machine in intel else {machine}
+    ranked = []
+    for asset in assets:
+        kind = asset["kind"]
+        if kind not in kinds:
+            continue
+        name = asset["name"].lower()
+        if kind == "zip":
+            if re.search(r"linux|source|src[.-]", name):
+                continue
+            if sys.platform != "darwin" and re.search(r"macos|darwin|osx|(?<![a-z])mac(?![a-z])", name):
+                continue
+            if sys.platform != "win32" and re.search(r"(?<![a-z])win(?:dows|32|64)?(?![a-z])", name):
+                continue
+        arches = {arch for arch in arm | intel if arch in name}
+        if arches and not arches & native and "universal" not in name:
+            continue
+        ranked.append(((kinds.index(kind), not bool(arches & native)), asset))
+    return min(ranked, key=lambda item: item[0])[1] if ranked else None
 
 
 def _commit_short(sha: str) -> str:
@@ -1025,6 +1060,10 @@ def _build_commit_result(
     return result
 
 
+def _missing_installer(tag: str) -> str:
+    return f"发现新版本 {tag}，但尚未上传当前系统的安装包，请点击“前往 GitHub 发布页”手动查看。"
+
+
 def _build_release_result(
     *, repo: str, channel: str, branch: str, token: bool, current_version: str, local_commit: str, data: dict[str, Any]
 ) -> dict[str, Any]:
@@ -1117,6 +1156,10 @@ def _build_release_result(
         ),
         "last_result": summary,
     }
+    result["can_apply"] = update_available and (not config.IS_FROZEN or preferred is not None)
+    if config.IS_FROZEN and update_available and preferred is None:
+        result["message"] = _missing_installer(tag)
+    summary.update(can_apply=result["can_apply"], message=result["message"], preferred_asset=preferred)
     return result
 
 
@@ -1133,7 +1176,7 @@ def check_for_update(
 
     settings = _effective_settings(overrides)
     repo = settings["repo"]
-    channel = normalize_channel(settings["channel"])
+    channel = "release" if config.IS_FROZEN else normalize_channel(settings["channel"])
     branch = normalize_branch(settings["branch"])
     token = settings["token"]
     if not repo:
@@ -1151,6 +1194,20 @@ def check_for_update(
     assert client is not None
     try:
         source, data = _fetch_update(client, repo, channel, branch, token)
+        if source == "no_release":
+            summary = {
+                "status": "up_to_date", "source": "release", "repo": repo,
+                "channel": channel, "branch": branch, "checked_at": now_iso(),
+                "current_version": current_version, "latest_version": None,
+                "has_update": False, "update_available": False, "can_apply": False,
+                "message": "当前已是最新版本（仓库尚未发布正式安装包）",
+            }
+            if persist:
+                _store_check_summary(summary)
+            return {
+                **summary, "ok": True, "frozen": True, "last_result": summary,
+                "assets": [], "preferred_asset": None, "release": None,
+            }
         if not isinstance(data, dict):
             label = "Release" if source == "release" else "提交"
             raise PDFStudioError(
@@ -1820,7 +1877,7 @@ def _apply_installer_update(
     asset = result.get("preferred_asset")
     if result.get("source") != "release" or not isinstance(asset, dict):
         raise PDFStudioError(
-            "当前更新不包含可下载的安装包附件（.exe / .zip）；请改用源码更新。",
+            _missing_installer(result.get("latest_version") or ""),
             code="installer_not_available",
             status_code=400,
         )
@@ -1854,7 +1911,11 @@ def _apply_installer_update(
         }
     )
     kind = str(asset.get("kind") or "")
-    label = "安装包" if kind == "exe" else "更新附件"
+    label = "更新附件" if kind == "zip" else "安装包"
+    hint = {
+        "dmg": "请打开磁盘映像，将 PDF Studio 拖入应用程序文件夹。",
+        "zip": "请解压后按包内说明更新。",
+    }.get(kind, "请运行安装程序完成更新。")
     return {
         "ok": True,
         "mode": "installer",
@@ -1874,7 +1935,7 @@ def _apply_installer_update(
         "latest_version": result.get("latest_version"),
         "repo": settings["repo"],
         "mode_label": label,
-        "message": f"{label}已下载：{downloaded.name}。请点击“打开所在目录”运行安装程序完成更新。",
+        "message": f"{label}已下载：{downloaded.name}。点击“打开所在目录”后，{hint}",
     }
 
 
@@ -1889,7 +1950,7 @@ def apply_update(
     ``mode``：
     * ``auto``（默认）：普通源码运行形态应用源码更新；PyInstaller 打包态下载安装包；
     * ``source``：下载 GitHub zipball 并安全覆盖应用源码；
-    * ``installer``：仅下载 Release 中优先匹配的 ``.exe`` / ``.zip`` 附件到
+    * ``installer``：仅下载 Release 中优先匹配的 当前系统的安装包到
       ``data/updates``，不覆盖任何文件，由用户手动运行。
     """
 
