@@ -20,11 +20,13 @@ import stat
 import tempfile
 import threading
 import uuid
+import xml.etree.ElementTree as ET
 import zipfile
 from datetime import datetime
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlparse
+from urllib.parse import quote, unquote, urlparse
 
 import httpx
 
@@ -643,19 +645,18 @@ def _github_error(status: int, data: Any, headers: Any, *, token: str, context: 
             code="github_unauthorized",
             status_code=401,
         )
-    if status == 403:
-        rate_limited = (
-            "rate limit" in lower_message
-            or "too many requests" in lower_message
-            or remaining == "0"
-            or bool(_get_header(headers, "retry-after"))
+    if status == 429 or (status == 403 and (
+        "rate limit" in lower_message
+        or "too many requests" in lower_message
+        or remaining == "0"
+        or bool(_get_header(headers, "retry-after"))
+    )):
+        return PDFStudioError(
+            "GitHub 访问频率暂时受限，请稍后重试或切换网络环境后再检查。",
+            code="github_rate_limited",
+            status_code=429,
         )
-        if rate_limited:
-            return PDFStudioError(
-                "GitHub API 触发限流（403 rate limit，访问频率限制）：请稍后重试，或在设置中填写 GitHub Token 以提高 API 配额。",
-                code="github_rate_limited",
-                status_code=429,
-            )
+    if status == 403:
         if token:
             return PDFStudioError(
                 "GitHub 拒绝访问（403）：当前 Token 没有读取该仓库的权限，请确认仓库地址与 Token 权限。",
@@ -666,12 +667,6 @@ def _github_error(status: int, data: Any, headers: Any, *, token: str, context: 
             "GitHub 拒绝访问（403）：仓库可能是私有的，请在设置中填写有读取权限的 GitHub Token 后重试。",
             code="github_forbidden",
             status_code=403,
-        )
-    if status == 429:
-        return PDFStudioError(
-            "GitHub API 触发限流（429，请求过于频繁）：请稍后重试，或在设置中填写 GitHub Token 以提高 API 配额。",
-            code="github_rate_limited",
-            status_code=429,
         )
     if status >= 500:
         return PDFStudioError(
@@ -708,12 +703,176 @@ def _api_get_json(
             code="github_unreachable",
             status_code=502,
         ) from exc
-    data: Any = None
+    if response.status_code == 403 and "rate limit" in response.text.lower():
+        return 403, {"message": "rate limit"}, response.headers
     try:
         data = response.json()
     except ValueError:
         data = None
     return response.status_code, data, response.headers
+
+
+def _public_get(client: httpx.Client, url: str, *, redirect: bool = False) -> httpx.Response:
+    response = client.get(
+        url, headers={"User-Agent": _USER_AGENT}, follow_redirects=False,
+        timeout=config.UPDATE_HTTP_TIMEOUT_SECONDS,
+    )
+    if not (redirect and response.status_code == 302):
+        response.raise_for_status()
+    return response
+
+
+class _AssetParser(HTMLParser):
+    def __init__(self, repo: str, tag: str):
+        super().__init__()
+        self.prefix = f"/{repo}/releases/download/"
+        self.tag_path = tag + "/"
+        self.assets: list[dict[str, str]] = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "a":
+            return
+        href = dict(attrs).get("href") or ""
+        link = urlparse(href)
+        if link.netloc and link.netloc.lower() != "github.com":
+            return
+        path = unquote(link.path)
+        if not path.lower().startswith(self.prefix.lower()):
+            return
+        asset_path = path[len(self.prefix):]
+        if not asset_path.startswith(self.tag_path):
+            return
+        name = asset_path[len(self.tag_path):]
+        if "/" in name or "\\" in name or not name.lower().endswith((".exe", ".zip")):
+            return
+        self.assets.append({"name": name, "browser_download_url": GITHUB_WEB + quote(path)})
+
+
+class _ReleaseNotesParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts: list[str] = []
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in {"p", "li", "br", "div", "h1", "h2", "h3", "pre"}:
+            self.parts.append("\n")
+
+
+def _atom_text(entry: ET.Element, field: str) -> str:
+    return entry.findtext(f"{{*}}{field}", default="").strip()
+
+
+def _release_metadata(client: httpx.Client, base: str, tag: str) -> dict[str, str]:
+    try:
+        feed = ET.fromstring(_public_get(client, f"{base}/releases.atom").content)
+        for entry in feed.findall("{*}entry"):
+            links = [link.get("href", "") for link in entry.findall("{*}link")]
+            links.append(_atom_text(entry, "id"))
+            if not any(unquote(urlparse(link).path).endswith(f"/releases/tag/{tag}") for link in links):
+                continue
+            body = _atom_text(entry, "content") or _atom_text(entry, "summary")
+            parser = _ReleaseNotesParser()
+            parser.feed(body)
+            parser.close()
+            return {
+                "name": _atom_text(entry, "title"),
+                "published_at": _atom_text(entry, "published") or _atom_text(entry, "updated"),
+                "body": "".join(parser.parts).strip(),
+            }
+    except (httpx.HTTPError, ET.ParseError, ValueError, LookupError):
+        pass  # 更新说明缺失不影响安装包与版本检查。
+    return {}
+
+
+def _public_release(client: httpx.Client, repo: str) -> dict[str, Any] | None:
+    base = f"{GITHUB_WEB}/{repo}"
+    response = _public_get(client, f"{base}/releases/latest", redirect=True)
+    location = urlparse(response.headers.get("location", ""))
+    releases = f"/{repo}/releases"
+    path = location.path.rstrip("/")
+    if response.status_code != 302 or location.netloc.lower() not in {"", "github.com"}:
+        raise ValueError("Invalid release redirect")
+    if path.lower() == releases.lower():
+        return None
+    prefix = releases + "/tag/"
+    if not path.lower().startswith(prefix.lower()):
+        raise ValueError("Missing release tag")
+    tag = unquote(path[len(prefix):])
+    if not tag or any(part in {"", ".", ".."} for part in tag.split("/")):
+        raise ValueError("Invalid release tag")
+    ref = quote(tag, safe="")
+    parser = _AssetParser(repo, tag)
+    parser.feed(_public_get(client, f"{base}/releases/expanded_assets/{ref}").text)
+    parser.close()
+    return {
+        "tag_name": tag,
+        "zipball_url": f"{base}/archive/refs/tags/{ref}.zip",
+        "assets": parser.assets,
+        **_release_metadata(client, base, tag),
+    }
+
+
+def _public_commit(client: httpx.Client, repo: str, branch: str) -> dict[str, Any]:
+    base = f"{GITHUB_WEB}/{repo}"
+    ref = quote(branch)
+    feed = ET.fromstring(_public_get(client, f"{base}/commits/{ref}.atom").content)
+    entry = feed.find("{*}entry")
+    if entry is None:
+        raise ValueError("Empty commit feed")
+    identifiers = [_atom_text(entry, "id"), *(node.get("href", "") for node in entry.findall("{*}link"))]
+    for identifier in identifiers:
+        match = re.search(r"(?:^|/)([0-9a-fA-F]{40})$", identifier)
+        if match:
+            break
+    else:
+        raise ValueError("Missing commit SHA")
+    return {
+        "sha": match.group(1),
+        "commit": {
+            "message": _atom_text(entry, "title"),
+            "author": {"name": entry.findtext("{*}author/{*}name", default="").strip()},
+            "committer": {"date": _atom_text(entry, "updated") or _atom_text(entry, "published")},
+        },
+        "zipball_url": f"{base}/archive/refs/heads/{ref}.zip",
+    }
+
+
+def _fetch_update(client: httpx.Client, repo: str, channel: str, branch: str, token: str) -> tuple[str, Any]:
+    """优先查询 API。遇到限流后，本轮剩余请求均走公开页面。"""
+    source = "commit" if channel == "source" else "release"
+    api = f"{GITHUB_API}/repos/{repo}"
+    if source == "release":
+        status, data, headers = _api_get_json(client, f"{api}/releases/latest", token)
+        if status == 404 and channel == "auto":
+            source = "commit"
+    if source == "commit":
+        status, data, headers = _api_get_json(client, f"{api}/commits/{quote(branch, safe='')}", token)
+    if status == 200:
+        return source, data
+    error = _github_error(status, data, headers, token=token, context=source)
+    if channel == "auto" and error.code == "github_not_found":
+        raise PDFStudioError(
+            "GitHub 仓库不存在或没有访问权限（404），且未找到可用的 Release 或分支：请检查 owner/repo、分支名与 Token。",
+            code="github_not_found", status_code=404,
+        ) from error
+    if error.code != "github_rate_limited":
+        raise error
+    try:
+        if source == "release":
+            release = _public_release(client, repo)
+            if release is not None:
+                return "release", release
+            if channel == "release":
+                raise PDFStudioError(
+                    "仓库尚未发布正式 Release，请改用自动或源码分支渠道。",
+                    code="github_not_found", status_code=404,
+                )
+        return "commit", _public_commit(client, repo, branch)
+    except (httpx.HTTPError, ET.ParseError, ValueError, LookupError) as exc:
+        raise error from exc
 
 
 def _parse_assets(raw_assets: Any) -> list[dict[str, Any]]:
@@ -781,7 +940,7 @@ def _build_commit_result(
     if not author:
         author = str(author_info.get("name") or "")
     html_url = str(data.get("html_url") or f"{GITHUB_WEB}/{repo}/commit/{sha}")
-    zipball_url = f"{GITHUB_API}/repos/{repo}/zipball/{quote(sha, safe='')}"
+    zipball_url = data.get("zipball_url") or f"{GITHUB_API}/repos/{repo}/zipball/{quote(sha, safe='')}"
     checked_at = now_iso()
 
     if local_commit:
@@ -866,23 +1025,12 @@ def _build_commit_result(
     return result
 
 
-def _check_release(
-    client: httpx.Client, *, repo: str, channel: str, branch: str, token: str, current_version: str, local_commit: str
-) -> tuple[dict[str, Any] | None, PDFStudioError | None]:
-    url = f"{GITHUB_API}/repos/{repo}/releases/latest"
-    status, data, headers = _api_get_json(client, url, token)
-    if status != 200:
-        error = _github_error(status, data, headers, token=token, context="release")
-        return None, error
-    if not isinstance(data, dict):
-        return None, PDFStudioError(
-            "GitHub API 返回了无法解析的 Release 数据，请稍后重试。",
-            code="github_bad_response",
-            status_code=502,
-        )
+def _build_release_result(
+    *, repo: str, channel: str, branch: str, token: bool, current_version: str, local_commit: str, data: dict[str, Any]
+) -> dict[str, Any]:
     tag = str(data.get("tag_name") or data.get("name") or "").strip()
     if not tag:
-        return None, PDFStudioError(
+        raise PDFStudioError(
             "GitHub Release 缺少版本号（tag_name），无法比较版本。",
             code="github_bad_response",
             status_code=502,
@@ -969,7 +1117,7 @@ def _check_release(
         ),
         "last_result": summary,
     }
-    return result, None
+    return result
 
 
 def check_for_update(
@@ -1002,56 +1150,19 @@ def check_for_update(
         client = httpx.Client(follow_redirects=True)
     assert client is not None
     try:
-        result: dict[str, Any] | None = None
-        release_error: PDFStudioError | None = None
-
-        if channel in {"release", "auto"}:
-            result, release_error = _check_release(
-                client,
-                repo=repo,
-                channel=channel,
-                branch=branch,
-                token=token,
-                current_version=current_version,
-                local_commit=local_commit,
+        source, data = _fetch_update(client, repo, channel, branch, token)
+        if not isinstance(data, dict):
+            label = "Release" if source == "release" else "提交"
+            raise PDFStudioError(
+                f"GitHub API 返回了无法解析的{label}数据，请稍后重试。",
+                code="github_bad_response",
+                status_code=502,
             )
-            if result is None and channel == "release":
-                assert release_error is not None
-                raise release_error
-            if result is None and channel == "auto":
-                # 仅当仓库尚未发布 Release（404）时才回退到分支最新提交；
-                # 限流、认证失败、网络错误等情况直接给出对应提示。
-                if release_error is None or release_error.code != "github_not_found":
-                    assert release_error is not None
-                    raise release_error
-
-        if result is None:
-            commit_url = f"{GITHUB_API}/repos/{repo}/commits/{quote(branch, safe='')}"
-            status, data, headers = _api_get_json(client, commit_url, token)
-            if status != 200:
-                error = _github_error(status, data, headers, token=token, context="commit")
-                if channel == "auto" and error.code == "github_not_found":
-                    raise PDFStudioError(
-                        "GitHub 仓库不存在或没有访问权限（404），且未找到可用的 Release 或分支：请检查 owner/repo、分支名与 Token。",
-                        code="github_not_found",
-                        status_code=404,
-                    ) from error
-                raise error
-            if not isinstance(data, dict):
-                raise PDFStudioError(
-                    "GitHub API 返回了无法解析的提交数据，请稍后重试。",
-                    code="github_bad_response",
-                    status_code=502,
-                )
-            result = _build_commit_result(
-                repo=repo,
-                branch=branch,
-                channel=channel,
-                data=data,
-                token=bool(token),
-                current_version=current_version,
-                local_commit=local_commit,
-            )
+        build = _build_release_result if source == "release" else _build_commit_result
+        result = build(
+            repo=repo, branch=branch, channel=channel, data=data,
+            token=bool(token), current_version=current_version, local_commit=local_commit,
+        )
 
         if persist:
             _store_check_summary(result["last_result"])
@@ -1062,6 +1173,7 @@ def check_for_update(
 
 
 check_update = check_for_update
+check_for_updates = check_for_update
 
 
 # ---------------------------------------------------------------------------
@@ -1098,6 +1210,8 @@ def _download_to_file(
     dest_dir.mkdir(parents=True, exist_ok=True)
     final_path = _unique_download_path(dest_dir, filename_hint)
     tmp_path = dest_dir / f".{uuid.uuid4().hex}.download"
+    if urlparse(url).hostname != "api.github.com":
+        token = ""
     headers = _github_headers(token, accept="application/octet-stream" if api_asset else "*/*")
     try:
         with client.stream(

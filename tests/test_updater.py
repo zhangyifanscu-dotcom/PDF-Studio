@@ -435,7 +435,128 @@ def test_source_channel_compares_recorded_commit(update_env: Path) -> None:
     assert seen == ["/repos/acme/pdf-studio/commits/feature%2Fnew-ui"]
 
 
-def test_auto_does_not_fall_back_on_rate_limit(update_env: Path) -> None:
+@pytest.mark.parametrize("status", [403, 429])
+def test_public_release_on_rate_limit(update_env: Path, status: int) -> None:
+    base = "https://github.com/acme/pdf-studio"
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if request.url.host == "api.github.com":
+            assert request.headers["Authorization"] == "Bearer secret"
+            return httpx.Response(status, text="API RATE LIMIT exceeded" if status == 403 else "")
+        assert "Authorization" not in request.headers
+        if request.url.path.endswith("/releases/latest"):
+            return httpx.Response(302, headers={"Location": f"{base}/releases/tag/v2.0.0%2B1"})
+        if "/expanded_assets/" in request.url.path:
+            return httpx.Response(200, text="""
+                <a href="/acme/pdf-studio/releases/download/v2.0.0%2B1/portable.zip">zip</a>
+                <a href="/other/repo/releases/download/v2.0.0%2B1/other.exe">other</a>
+                <a href="/acme/PDF-Studio/releases/download/v2.0.0%2B1/Setup%20x64.exe">exe</a>
+                <a href="/acme/pdf-studio/releases/download/v2.0.0%2B1/checksum.txt">text</a>
+            """)
+        if request.url.path.endswith("/releases.atom"):
+            return httpx.Response(200, text=f"""
+                <feed xmlns="http://www.w3.org/2005/Atom">
+                  <entry><link href="{base}/releases/tag/v3.0.0-beta"/><title>Beta</title></entry>
+                  <entry><link href="{base}/releases/tag/v2.0.0%2B1"/><title>新版</title>
+                    <updated>2026-12-24T10:00:00Z</updated>
+                    <content type="html">&lt;p&gt;改进预览&lt;/p&gt;</content>
+                  </entry>
+                </feed>""")
+        raise AssertionError(request.url)
+
+    with httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True) as client:
+        result = update_service.check_for_updates(
+            {"repo": "acme/pdf-studio", "channel": "auto", "token": "secret"}, client=client
+        )
+    assert seen == [
+        "https://api.github.com/repos/acme/pdf-studio/releases/latest",
+        f"{base}/releases/latest", f"{base}/releases/expanded_assets/v2.0.0%2B1", f"{base}/releases.atom",
+    ]
+    assert result["update_available"] and result["source"] == "release"
+    assert result["latest_version"] == "v2.0.0+1"
+    assert result["latest_name"] == "新版"
+    assert result["published_at"] == "2026-12-24T10:00:00Z"
+    assert result["notes"] == result["last_result"]["notes"] == "改进预览"
+    assert result["zipball_url"] == f"{base}/archive/refs/tags/v2.0.0%2B1.zip"
+    assert [asset["kind"] for asset in result["assets"]] == ["zip", "exe"]
+    assert result["preferred_asset"]["browser_download_url"] == (
+        "https://github.com/acme/PDF-Studio/releases/download/v2.0.0%2B1/Setup%20x64.exe"
+    )
+
+
+def test_public_installer_without_valid_release_feed(update_env: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "api.github.com":
+            return httpx.Response(429)
+        assert "Authorization" not in request.headers
+        if request.url.path.endswith("/latest"):
+            return httpx.Response(302, headers={"Location": "/acme/pdf-studio/releases/tag/v2"})
+        if "/expanded_assets/" in request.url.path:
+            return httpx.Response(200, text='<a href="/acme/pdf-studio/releases/download/v2/setup.exe">exe</a>')
+        if request.url.path.endswith(".atom"):
+            return httpx.Response(200, text="malformed")
+        assert request.url.path == "/acme/pdf-studio/releases/download/v2/setup.exe"
+        return httpx.Response(200, content=b"MZ installer")
+
+    with make_client(handler) as client:
+        result = update_service.apply_update(
+            {"repo": "acme/pdf-studio", "channel": "release", "token": "secret"}, mode="installer", client=client
+        )
+    assert Path(result["installer_path"]).read_bytes() == b"MZ installer"
+
+
+@pytest.mark.parametrize("channel", ["auto", "source", "release"])
+def test_public_branch_after_api_limit(update_env: Path, channel: str) -> None:
+    sha = "b" * 40
+    base = "https://github.com/acme/pdf-studio"
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        if request.url.host == "api.github.com":
+            return httpx.Response(403, headers={"X-RateLimit-Remaining": "0"})
+        if request.url.path.endswith("/releases/latest"):
+            return httpx.Response(302, headers={"Location": f"{base}/releases"})
+        assert str(request.url) == f"{base}/commits/main.atom"
+        return httpx.Response(200, text=f"""
+            <feed xmlns="http://www.w3.org/2005/Atom">
+              <entry><id>tag:github.com,2008:Grit::Commit/{sha}</id>
+                <title>修复预览</title><updated>2026-12-24T10:00:00Z</updated></entry>
+              <entry><title>旧版本</title></entry>
+            </feed>""")
+
+    settings = {"repo": "acme/pdf-studio", "channel": channel}
+    with make_client(handler) as client:
+        if channel == "release":
+            with pytest.raises(PDFStudioError, match="仓库尚未发布正式 Release"):
+                update_service.check_for_update(settings, client=client)
+            assert len(seen) == 2
+            return
+        result = update_service.check_for_update(settings, client=client)
+    api = "https://api.github.com/repos/acme/pdf-studio"
+    expected = [f"{api}/releases/latest", f"{base}/releases/latest"] if channel == "auto" else [f"{api}/commits/main"]
+    assert seen == expected + [f"{base}/commits/main.atom"]
+    assert result["ok"] and result["source"] == "commit" and result["update_available"]
+    assert result["latest_commit"] == sha
+    assert result["latest_name"] == "修复预览"
+    assert result["published_at"] == "2026-12-24T10:00:00Z"
+    assert result["html_url"] == f"{base}/commit/{sha}"
+    assert result["zipball_url"] == f"{base}/archive/refs/heads/main.zip"
+
+
+def test_permission_denied_does_not_use_public_channel(update_env: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "api.github.com"
+        return httpx.Response(403, json={"message": "Forbidden"})
+
+    with make_client(handler) as client, pytest.raises(PDFStudioError) as exc_info:
+        update_service.check_for_update({"repo": "acme/pdf-studio"}, client=client)
+    assert exc_info.value.code == "github_forbidden"
+
+
+def test_rate_limit_when_public_channel_also_fails(update_env: Path) -> None:
     seen: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -451,9 +572,9 @@ def test_auto_does_not_fall_back_on_rate_limit(update_env: Path) -> None:
             update_service.check_for_update({"repo": "acme/pdf-studio", "channel": "auto"}, client=client)
 
     assert exc_info.value.code == "github_rate_limited"
-    assert "限流" in exc_info.value.message
-    assert "Token" in exc_info.value.message
-    assert seen == ["/repos/acme/pdf-studio/releases/latest"]
+    assert "访问频率暂时受限" in exc_info.value.message
+    assert "Token" not in exc_info.value.message
+    assert seen == ["/repos/acme/pdf-studio/releases/latest", "/acme/pdf-studio/releases/latest"]
 
 
 def test_check_error_messages(update_env: Path) -> None:
