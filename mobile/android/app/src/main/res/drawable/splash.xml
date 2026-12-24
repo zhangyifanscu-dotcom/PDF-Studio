@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <gradient android:angle="315" android:startColor="#0E192C"
+                android:centerColor="#172F54" android:endColor="#0B333F" />
+        </shape>
+    </item>
+    <item android:gravity="center" android:drawable="@drawable/launch_mark" />
+</layer-list>

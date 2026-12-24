@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#0e192c" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>PDF Studio · PDF 阅读与转换</title>
+    <link rel="icon" type="image/png" href="./brand/pdf_studio_1024.png" />
+    <style>
+      #launch {
+        position: fixed; inset: 0; z-index: 2147483647; overflow: hidden;
+        display: grid; place-items: center; box-sizing: border-box;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+        color: #f8fbff; font: 14px system-ui, sans-serif; text-align: center;
+        background: radial-gradient(ellipse at 95% 67%, #2dd4c42b, transparent 57%),
+          radial-gradient(ellipse at 6% 30%, #698aff36, transparent 55%),
+          linear-gradient(135deg, #0e192c, #172f54, #0b333f);
+        transition: opacity 260ms ease, transform 300ms ease-out;
+      }
+      #launch.leaving { opacity: 0; transform: scale(1.03); pointer-events: none; }
+      #launch .badge {
+        width: 104px; height: 104px; border-radius: 28px; position: relative;
+        background: linear-gradient(145deg, #ffffff32, #7a96ff13 58%, #2dd4c42b);
+        box-shadow: inset 0 0 0 1px #ffffff47, inset 0 2px 2px #ffffff30, 0 16px 38px #06173252;
+        animation: launch-float 2.8s ease-in-out infinite alternate;
+      }
+      #launch .badge::before {
+        content: ""; position: absolute; inset: -70px; z-index: -1;
+        background: radial-gradient(circle, #7a96ff55, #2dd4c41a 43%, transparent 70%);
+        animation: launch-pulse 1.35s ease-in-out infinite alternate;
+      }
+      #launch svg { width: 100%; display: block; }
+      #launch .lines path { stroke-dasharray: 30; animation: launch-line 440ms ease-out backwards; }
+      #launch .lines path:nth-child(2) { animation-delay: 110ms; }
+      #launch .lines path:nth-child(3) { animation-delay: 220ms; }
+      #launch .spark { transform-box: fill-box; transform-origin: center; animation: launch-pulse 740ms ease-in-out infinite alternate; }
+      #launch .caption { position: absolute; top: calc(50% + 76px); }
+      #launch strong { font-size: 31px; letter-spacing: -.8px; }
+      #launch small { display: block; color: #c5d9ed; font-size: 14px; letter-spacing: 3px; margin-top: 6px; }
+      #launch .track { width: 134px; margin: 30px auto 0; height: 3px; background: #ffffff20; border-radius: 4px; overflow: hidden; }
+      #launch .track::after {
+        content: ""; display: block; height: 100%;
+        background: linear-gradient(90deg, transparent, #7a96ff, #2dd4c4, transparent);
+        animation: launch-shimmer 1.15s ease-in-out infinite -.3s;
+      }
+      @keyframes launch-shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+      @keyframes launch-line { from { stroke-dashoffset: 30; } }
+      @keyframes launch-pulse { from { opacity: .55; transform: scale(.82); } to { opacity: 1; transform: scale(1.12); } }
+      @keyframes launch-float { to { transform: translateY(-6px); } }
+      @media (max-height: 460px) {
+        #launch { align-content: center; gap: 12px; }
+        #launch .caption { position: static; }
+        #launch .track { margin-top: 15px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #launch *, #launch *::before, #launch *::after { animation: none !important; }
+        #launch.leaving { transform: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="launch" role="status">
+      <div class="badge">
+        <svg viewBox="0 0 104 104" aria-hidden="true">
+          <defs>
+            <linearGradient id="paper" x2=".3" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#d4e9ff"/></linearGradient>
+            <linearGradient id="ink"><stop stop-color="#526ae0"/><stop offset="1" stop-color="#1dbcb5"/></linearGradient>
+          </defs>
+          <path fill="url(#paper)" d="M36 20H59L77 38V76Q77 84 69 84H36Q28 84 28 76V28Q28 20 36 20Z"/>
+          <path fill="#7a96ff" d="M59 20V32Q59 38 65 38H77Z"/>
+          <g class="lines" stroke="url(#ink)" stroke-linecap="round" stroke-width="4">
+            <path d="M39 49l26 .01"/><path d="M39 59l26 .01"/><path d="M39 69l15 .01"/>
+          </g>
+          <path class="spark" fill="#72fff0" d="M81 10Q82 19 90 20Q82 21 81 30Q80 21 72 20Q80 19 81 10Z"/>
+          <path class="spark" fill="white" d="M19 67Q20 73 25 74Q20 75 19 81Q18 75 13 74Q18 73 19 67Z"/>
+        </svg>
+      </div>
+      <div class="caption">
+        <strong>PDF Studio</strong>
+        <small>全能 PDF 工作台</small>
+        <div class="track"></div>
+      </div>
+    </div>
+    <script>
+      requestAnimationFrame(() => performance.mark('launch-frame'));
+    </script>
+    <div id="root"></div>
+    <noscript>PDF Studio 需要启用 JavaScript。</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

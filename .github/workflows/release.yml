@@ -56,8 +56,59 @@ jobs:
           path: dist/PDFStudio-*-macOS-*.dmg
           if-no-files-found: error
 
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: |
+          (yes | sdkmanager --licenses > /dev/null) || true
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+      - name: Read version from desktop config
+        id: version
+        run: |
+          version=$(sed -nE 's/^APP_VERSION[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' backend/config.py | head -n1)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Install mobile dependencies and run unit tests
+        working-directory: mobile
+        run: |
+          npm ci
+          npm test
+      - name: Build web assets and sync Capacitor Android
+        working-directory: mobile
+        run: |
+          npm run build
+          npx cap sync android
+      - name: Build debug-signed Android APK
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --console=plain
+      - name: Collect Android APK artifact
+        run: |
+          mkdir -p dist
+          test -f mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk "dist/PDFStudio-${{ steps.version.outputs.version }}-android.apk"
+          ls -lh "dist/PDFStudio-${{ steps.version.outputs.version }}-android.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/PDFStudio-*-android.apk
+          if-no-files-found: error
+
   publish-release:
-    needs: [build-windows, build-macos]
+    needs: [build-windows, build-macos, build-android]
     if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
     runs-on: ubuntu-latest
     permissions:
@@ -67,11 +118,12 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Verify tag matches both installers
+      - name: Verify tag matches all three platform artifacts
         run: |
           version="${GITHUB_REF_NAME#v}"
           test -f "dist/PDFStudio-Setup-$version.exe"
-          compgen -G "dist/PDFStudio-$version-macOS-*.dmg"
+          compgen -G "dist/PDFStudio-$version-macOS-*.dmg" > /dev/null
+          test -f "dist/PDFStudio-$version-android.apk"
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
@@ -79,3 +131,4 @@ jobs:
           files: |
             dist/PDFStudio-Setup-*.exe
             dist/PDFStudio-*-macOS-*.dmg
+            dist/PDFStudio-*-android.apk

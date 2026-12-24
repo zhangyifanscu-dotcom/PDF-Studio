@@ -209,6 +209,18 @@ PDF Studio 是一款面向 Windows 和 macOS 的本地离线桌面应用：内�
 
 本次验证的依赖版本：FastAPI 0.168.4、Uvicorn 0.58.0、PyMuPDF 2.3、pywebview 6.2.1、python-pptx 1.0.2、pdf2docx 0.5.13、Pillow 13.0.0、pywin32 312、rapidocr-onnxruntime 1.4.4、onnxruntime 1.32.0、python-docx 1.2.0、httpx 0.29.0。`requirements.txt` 使用兼容的版本范围约束。
 
+## Android 移动版（`mobile/`）
+
+`mobile/` 是基于 **Capacitor 7 + Vite + React + TypeScript** 的独立 Android 工程（包名 `com.yifanzhang.pdfstudio`，应用名 `PDF Studio`，版本 `1.0.0`），与桌面 Python 代码完全隔离：
+
+- **100% 离线核心**：`pdfjs-dist` 阅读器（本地 Worker、中文 CMap 与标准字体）、图片合 PDF（`pdf-lib` + Canvas）、PDF 转长图（含 Canvas 高度/面积保护）、PDF → Word（`docx`，文字段落 + 页面快照）、PDF → PPT（`pptxgenjs`，高保真图片 / 文本模式）、文字提取与 Google ML Kit 中文离线 OCR（原生 Capacitor 插件）。
+- **可选联网能力**：与桌面端一致的 OpenAI 兼容 AI 总结 / 多轮问答（4 套模板、长文 Map-Reduce、流式输出、可点击 `[第N页]` 引用），以及关于页的 GitHub Release 自动更新（403/429 限流时公开网页回退，优先 `.apk` 资产）。
+- **移动体验**：顶部栏 + 抽屉 + 底部导航、安全区适配、横竖屏 / 平板布局、首次 4 步教程（Preferences 持久记录）、本机转换记录、作者与微信一键复制。
+- **原生入口**：支持 Android 系统文件选择器与 `ACTION_VIEW`（“用其他应用打开”）传入 PDF；保存到公共 `Download/PDFStudio/` 或调用系统分享；截图 / 扫描件离线 OCR；可选局域网转发 Word / PPT → PDF。
+- **三端发布**：`.github/workflows/release.yml` 新增 `build-android`（`ubuntu-latest`、Node 20、JDK 17、Android 35），并随 Windows `.exe`、macOS `.dmg` 一起发布 `PDFStudio-<version>-android.apk`。
+
+完整架构、原生插件方法、权限、构建命令、测试与限制见 **[mobile/README.md](mobile/README.md)**。普通桌面端用户不受影响，仍按下方说明运行与构建。
+
 ## 环境要求
 
 - Windows 10 / 11 64 位或 macOS。仅 Windows 支持 COM 自动化。
@@ -350,6 +362,13 @@ AI项目全新栏目/
 │   ├── index.html                      # 语义化页面结构 + 内嵌 SVG 图标库
 │   ├── styles.css                      # 现代桌面 UI、响应式、动画与主题
 │   └── app.js                          # 原生 ES6 交互（阅读器、转换、拖拽排序、历史）
+├── mobile/                             # 独立 Capacitor Android 工程（构建产物与 node_modules 已忽略）
+│   ├── README.md                       # Android 架构、环境、构建与限制
+│   ├── src/lib/                        # pdfEngine / imagePdf / longImage / office / ai / updater 等
+│   ├── src/pages/                      # 移动端 10 个功能页面
+│   ├── src/test/                       # node:test + tsx 单元测试（31 项）
+│   ├── android/                        # 原生 Android 工程 + PdfStudioNativePlugin（ML Kit OCR 等）
+│   └── scripts/                        # 离线资产准备、品牌图标生成、构建环境辅助下载
 ├── tests/
 │   ├── conftest.py                     # 整个 pytest 会话共享的隔离临时数据目录
 │   ├── test_converters.py              # 基础转换 / 阅读器 / 历史等验收测试（21 项）
@@ -362,7 +381,8 @@ AI项目全新栏目/
 ├── build/                              # 构建中间产物（.gitignore；可删除重建）
 ├── dist/
 │   ├── PDFStudio/                      # PyInstaller onedir 主程序（PDFStudio.exe + _internal/）
-│   └── PDFStudio-Setup-<version>.exe   # Inno Setup 安装程序（由 build_installer.ps1 生成）
+│   ├── PDFStudio-Setup-<version>.exe   # Inno Setup 安装程序（由 build_installer.ps1 生成）
+│   └── PDFStudio-<version>-android-debug.apk  # Android 移动版调试签名 APK
 └── data/                               # 运行时自动创建（不包含在源码清单中）
 ```
 
@@ -429,6 +449,8 @@ SSE 响应使用标准 `event: <type>` + `data: <JSON>\n\n` 分帧；`/api/ai/*`
 
 `tests/conftest.py` 通过 `PDF_STUDIO_DATA_DIR` 为整次 pytest 会话创建独立临时数据目录，不会污染真实 `data/`；各测试文件共享该会话临时目录，测试之间可独立运行也可一起运行。Windows 构建脚本会先运行更新器与桌面桥接测试。
 
+Android 工程有独立测试，不混入 pytest：在 `mobile/` 中执行 `npm test`（`node --import tsx --test src/test/*.test.ts`，31 项）。覆盖离线图片合 PDF / 文本提取与真实 Canvas 渲染、长图保护、DOCX / PPTX ZIP 结构、AI SSE / Map-Reduce / 多轮问答、GitHub 更新 API 与公开回退通道、版本 / CMap 资产对齐等。
+
 > `pytest.ini` 关闭了 pytest 的 faulthandler 插件：PowerPoint 正常退出后，pywin32 释放 COM 代理时会触发由 COM 层处理的首次 RPC 异常，faulthandler 会把它打印成 `Windows fatal exception` 噪声（测试进程仍正常退出且 PDF 有效）。关闭该可选诊断插件后测试输出更清晰；如需诊断超时，可临时传入 `-p faulthandler`。
 
 覆盖范围：
@@ -467,12 +489,12 @@ bash installer/build_macos.sh
 
 安装版默认使用 `~/Library/Application Support/PDF Studio/data`。Windows 安装目录只读时回退到 `%LOCALAPPDATA%\PDF Studio\data`，其他系统只读时回退到 `~/.local/share/PDF Studio/data`。仍可设置 `PDF_STUDIO_HOME` 或 `PDF_STUDIO_DATA_DIR`。macOS 的 Word / PPT 转 PDF 需要另装 LibreOffice，程序会检测 `/Applications/LibreOffice.app/Contents/MacOS/soffice` 和 PATH 里的 `soffice`。
 
-## GitHub Actions 双端发布
+## GitHub Actions 三端发布
 
-`.github/workflows/release.yml` 使用 Python 3.12 在 Windows 和 macOS 上分别构建并上传安装包。
+`.github/workflows/release.yml` 使用 Python 3.12 在 Windows、macOS 上分别构建并上传安装包；`build-android` Job 在 `ubuntu-latest` 上安装 Node 20、Temurin JDK 17、Android SDK 35 与 build-tools 35.0.0，运行移动端单元测试后构建 `PDFStudio-<version>-android.apk` 并上传 artifact。
 
 1. 在 `backend/config.py` 更新 `APP_VERSION` 并提交。例如版本为 `1.0.1` 时，在对应提交上运行 `git tag v1.0.1` 和 `git push origin v1.0.1`。
-2. 两端构建成功且文件名与标签版本一致后，发布任务用 `contents: write` 创建或更新 Release，自动生成说明并上传 Windows EXE 和 macOS DMG。
+2. 三端构建成功且文件名与标签版本一致后，发布任务用 `contents: write` 创建或更新 Release，自动生成说明并上传 Windows EXE、macOS DMG 与 Android APK。
 3. 在 Actions 的 **Build and release PDF Studio** 中手动运行，默认只上传构建产物。需要补发时选择已有的 `v*` 标签并勾选 `publish`。分支运行始终跳过发布。
 
 ## Windows 构建安装程序与卸载

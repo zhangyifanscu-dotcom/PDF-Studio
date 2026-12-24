@@ -18,3 +18,25 @@ dist/
 data/
 .coverage
 htmlcov/
+
+# ---------------------------------------------------------------------------
+# PDF Studio Android（mobile/，Capacitor + Vite）构建产物与本机配置
+# ---------------------------------------------------------------------------
+mobile/node_modules/
+mobile/dist/
+mobile/.vite/
+mobile/*.tsbuildinfo
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/capacitor-cordova-android-plugins/build/
+mobile/android/local.properties
+mobile/android/captures/
+mobile/android/.cxx/
+# cap sync / 离线资产准备脚本生成的包内资源（由 npm run prepare:assets 与 Vite 生成）
+mobile/android/app/src/main/assets/public/
+mobile/android/app/src/main/assets/capacitor.config.json
+mobile/android/app/src/main/assets/capacitor.plugins.json
+mobile/android/app/src/main/res/xml/config.xml
+mobile/public/pdfjs/
+mobile/public/brand/pdf_studio_1024.png
