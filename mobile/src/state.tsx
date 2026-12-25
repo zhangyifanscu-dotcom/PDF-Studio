@@ -14,6 +14,7 @@ import {
   hasCompletedOnboarding,
   markOnboardingCompleted,
 } from './lib/storage';
+import { fingerprintBytes } from './lib/aiHistory';
 
 export type PageKey =
   | 'reader'
@@ -62,6 +63,8 @@ export interface AppContextValue {
   leaveReaderFullscreen: () => void;
   fileName: string | null;
   fileSize: number;
+  /** 当前 PDF 的内容指纹（SHA-256 前 16 位），用作本机 AI 历史会话键。 */
+  docFingerprint: string | null;
   pdfDoc: PDFDocumentProxy | null;
   numPages: number;
   pdfLoading: boolean;
@@ -111,6 +114,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [readerViewMode, setReaderViewModeState] = useState<ReaderViewMode>('normal');
   const [fileName, setFileName] = useState<string | null>(null);
   const [fileSize, setFileSize] = useState(0);
+  const [docFingerprint, setDocFingerprint] = useState<string | null>(null);
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [pdfLoading, setPdfLoading] = useState(false);
@@ -231,7 +235,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setPdfError(null);
       let nextDoc: PDFDocumentProxy | null = null;
       try {
-        nextDoc = await loadPdfDocument(source.bytes);
+        const [loadedDoc, fingerprint] = await Promise.all([
+          loadPdfDocument(source.bytes),
+          fingerprintBytes(source.bytes),
+        ]);
+        nextDoc = loadedDoc;
         const previous = pdfDocRef.current;
         pdfDocRef.current = nextDoc;
         pageCacheRef.current.clear();
@@ -240,6 +248,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setNumPages(nextDoc.numPages);
         setFileName(source.name);
         setFileSize(source.bytes.byteLength);
+        setDocFingerprint(fingerprint || null);
         setReaderPageState(1);
         if (previous) await destroyPdfDocument(previous);
         if (options.goReader !== false) {
@@ -404,6 +413,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       leaveReaderFullscreen,
       fileName,
       fileSize,
+      docFingerprint,
       pdfDoc,
       numPages,
       pdfLoading,
@@ -436,6 +446,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       leaveReaderFullscreen,
       fileName,
       fileSize,
+      docFingerprint,
       pdfDoc,
       numPages,
       pdfLoading,

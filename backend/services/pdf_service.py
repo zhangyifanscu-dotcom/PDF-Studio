@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import atexit
+import hashlib
 import math
 import re
 import threading
@@ -30,8 +31,21 @@ class PDFSession:
     size_bytes: int
     doc: fitz.Document
     created_at: str
+    fingerprint: str = ""
     lock: threading.RLock = field(default_factory=threading.RLock)
     cache: "OrderedDict[tuple[Any, ...], bytes]" = field(default_factory=OrderedDict)
+
+
+def file_fingerprint(path: Path | str) -> str:
+    """文档内容 SHA-256 前 16 位，用作跨会话稳定的 AI 历史会话键。"""
+
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()[:16]
 
 
 def _fitz_open(path: Path) -> fitz.Document:
@@ -70,6 +84,10 @@ class PDFReaderService:
         pdf_path = Path(path).resolve()
         doc = _fitz_open(pdf_path)
         doc_id = uuid.uuid4().hex
+        try:
+            fingerprint = file_fingerprint(pdf_path)
+        except OSError:
+            fingerprint = ""
         session = PDFSession(
             doc_id=doc_id,
             path=pdf_path,
@@ -77,6 +95,7 @@ class PDFReaderService:
             size_bytes=pdf_path.stat().st_size,
             doc=doc,
             created_at=now_iso(),
+            fingerprint=fingerprint,
         )
         victim: PDFSession | None = None
         with self._lock:
@@ -168,6 +187,7 @@ class PDFReaderService:
                 "filename": session.filename,
                 "size_bytes": session.size_bytes,
                 "page_count": doc.page_count,
+                "fingerprint": session.fingerprint,
                 "pages": pages,
                 "width": first["width"],
                 "height": first["height"],

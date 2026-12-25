@@ -205,6 +205,9 @@
     summary: { content: '', mode: 'summary', modeLabel: '核心速览', busy: false, controller: null, meta: null, error: '' },
     chat: { messages: [], busy: false, controller: null },
     ocr: { job: null, busy: false, controller: null },
+    sessions: [],
+    sessionsLoaded: false,
+    sessionsLoading: false,
   };
 
   const fileRegistry = new Map();
@@ -1216,6 +1219,7 @@
       resetReaderAiForNewDoc();
       state.reader = newReaderState(theme);
       state.reader.doc = info;
+      const openedDocId = info.doc_id;
       state.reader.zoom = 1.2;
       state.reader.fitMode = 'width';
       byId('searchInput').value = '';
@@ -1233,6 +1237,8 @@
       showPage('reader', { skipReaderRefit: true });
       scrollReaderTop();
       fitReader('width');
+      // 按文档内容指纹自动恢复上次的 AI 总结与多轮问答历史。
+      restoreAiSessionForDoc(openedDocId);
       return true;
     } catch (error) {
       toast(error.message || '无法打开该 PDF 文件', 'error', 6000);
@@ -2655,13 +2661,106 @@
     }
   }
 
+  // 本地 KaTeX 渲染：不依赖外网 CDN；异常公式优雅回退原始文本，不抛出异常。
+  function renderKatexHtml(expression, displayMode, originalText) {
+    const source = String(expression == null ? '' : expression).trim();
+    const fallback = escapeHtml(originalText != null ? originalText : source);
+    const fallbackHtml = fallback ? `<span class="math-fallback">${fallback}</span>` : fallback;
+    const katex = window.katex;
+    if (!source || !katex || typeof katex.renderToString !== 'function') return fallbackHtml;
+    try {
+      const html = katex.renderToString(source, {
+        displayMode: Boolean(displayMode),
+        throwOnError: false,
+        strict: 'ignore',
+      });
+      if (!html || String(html).includes('katex-error')) return fallbackHtml;
+      return html;
+    } catch (error) {
+      return fallbackHtml;
+    }
+  }
+
+  function findDollarMathClose(text, start) {
+    // text[start] 为开头的 $；在同一行内寻找合法的闭合 $，并避开普通货币金额（如 $100）。
+    for (let index = start + 1; index < text.length; index += 1) {
+      const char = text[index];
+      if (char === '\\') {
+        index += 1;
+        continue;
+      }
+      if (char !== '$') continue;
+      const inner = text.slice(start + 1, index);
+      if (!inner || /^\s|\s$/.test(inner)) return -1;
+      if (/\d/.test(text[index + 1] || '')) return -1;
+      if (/^\d[\d,]*(?:\.\d+)?$/.test(inner.trim())) return -1;
+      return index;
+    }
+    return -1;
+  }
+
+  function extractKatexTokens(raw, tokens) {
+    const text = String(raw == null ? '' : raw);
+    let output = '';
+    let index = 0;
+    const pushToken = (html) => {
+      tokens.push(html);
+      return `\u0000${tokens.length - 1}\u0000`;
+    };
+    while (index < text.length) {
+      const char = text[index];
+      if (char === '\\' && text[index + 1] === '$') {
+        // 转义的美元符号按字面金额输出，不参与公式解析。
+        output += '$';
+        index += 2;
+        continue;
+      }
+      if (char === '\\' && text[index + 1] === '(') {
+        const end = text.indexOf('\\)', index + 2);
+        if (end > index + 2 && text.slice(index + 2, end).trim()) {
+          const original = text.slice(index, end + 2);
+          output += pushToken(`<span class="math-inline">${renderKatexHtml(text.slice(index + 2, end), false, original)}</span>`);
+          index = end + 2;
+          continue;
+        }
+      }
+      if (char === '$') {
+        if (text[index + 1] === '$') {
+          const end = text.indexOf('$$', index + 2);
+          if (end > index + 2 && text.slice(index + 2, end).trim()) {
+            const original = text.slice(index, end + 2);
+            output += pushToken(`<span class="math-block math-block-inline">${renderKatexHtml(text.slice(index + 2, end), true, original)}</span>`);
+            index = end + 2;
+            continue;
+          }
+        } else if (text[index + 1] && !/\s/.test(text[index + 1])) {
+          const end = findDollarMathClose(text, index);
+          if (end > index + 1) {
+            const original = text.slice(index, end + 1);
+            output += pushToken(`<span class="math-inline">${renderKatexHtml(text.slice(index + 1, end), false, original)}</span>`);
+            index = end + 1;
+            continue;
+          }
+        }
+      }
+      output += char;
+      index += 1;
+    }
+    return output;
+  }
+
   function renderInlineMarkdown(text) {
-    let safe = escapeHtml(text);
-    const codeTokens = [];
+    const tokens = [];
+    let safe = String(text == null ? '' : text);
+    // 1) 先保护行内代码，避免代码中的 $ 与反斜杠被当作公式解析。
     safe = safe.replace(/`([^`\n]+)`/g, (_, code) => {
-      codeTokens.push(`<code>${code}</code>`);
-      return `\u0000${codeTokens.length - 1}\u0000`;
+      tokens.push(`<code>${escapeHtml(code)}</code>`);
+      return `\u0000${tokens.length - 1}\u0000`;
     });
+    // 2) 在 HTML 转义前提取公式，保留 <、> 等原始 TeX 符号。
+    safe = extractKatexTokens(safe, tokens);
+    // 3) 其余文本按原规则转义并渲染 Markdown、加粗、链接与可点击 [第N页] 引用。
+    safe = escapeHtml(safe);
     safe = safe.replace(/!\[([^\]]*)\]\([^)\s]+(?:\s+&quot;[^&]*&quot;)?\)/g, (_, alt) => alt || '图片');
     safe = safe.replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, (_, label) => `<span class="md-link-label">${label}</span>`);
     safe = safe.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
@@ -2670,8 +2769,50 @@
     safe = safe.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
     safe = safe.replace(/\[第\s*(\d+)\s*页\]/g, (_, page) =>
       `<button type="button" class="cite-badge" data-cite-page="${page}" title="跳转到第 ${page} 页">[第${page}页]</button>`);
-    safe = safe.replace(/\u0000(\d+)\u0000/g, (_, index) => codeTokens[Number(index)] || '');
+    safe = safe.replace(/\u0000(\d+)\u0000/g, (_, index) => tokens[Number(index)] || '');
     return safe;
+  }
+
+  function collectBlockMath(lines, startIndex) {
+    const trimmed = String(lines[startIndex] || '').trim();
+    let open = '';
+    let close = '';
+    if (trimmed.startsWith('$$')) {
+      open = '$$';
+      close = '$$';
+    } else if (trimmed.startsWith('\\[')) {
+      open = '\\[';
+      close = '\\]';
+    } else {
+      return null;
+    }
+    const rest = trimmed.slice(open.length);
+    const sameLineClose = rest.indexOf(close);
+    if (sameLineClose >= 0) {
+      return {
+        endIndex: startIndex,
+        inner: rest.slice(0, sameLineClose),
+        trailing: rest.slice(sameLineClose + close.length),
+        original: trimmed.slice(0, open.length + sameLineClose + close.length),
+      };
+    }
+    const collected = [rest];
+    for (let index = startIndex + 1; index < lines.length; index += 1) {
+      const line = lines[index];
+      const closeAt = line.indexOf(close);
+      if (closeAt >= 0) {
+        collected.push(line.slice(0, closeAt));
+        const originalLines = lines.slice(startIndex, index).concat(line.slice(0, closeAt + close.length));
+        return {
+          endIndex: index,
+          inner: collected.join('\n'),
+          trailing: line.slice(closeAt + close.length),
+          original: originalLines.join('\n'),
+        };
+      }
+      collected.push(line);
+    }
+    return null;
   }
 
   function renderMarkdownLite(source) {
@@ -2693,7 +2834,9 @@
       listType = null;
       listItems = [];
     };
-    for (const rawLine of lines) {
+    let index = 0;
+    while (index < lines.length) {
+      const rawLine = lines[index];
       const line = rawLine.replace(/\s+$/, '');
       if (/^\s*```/.test(line)) {
         flushParagraph();
@@ -2705,16 +2848,35 @@
         } else {
           inCode = true;
         }
+        index += 1;
         continue;
       }
       if (inCode) {
         codeLines.push(line);
+        index += 1;
         continue;
       }
       if (!line.trim()) {
         flushParagraph();
         flushList();
+        index += 1;
         continue;
+      }
+      // 块级公式：$$...$$ 或 \[...\]，支持单行与多行，独立居中并可横向滚动。
+      if (/^\s*(\$\$|\\\[)/.test(line)) {
+        const block = collectBlockMath(lines, index);
+        if (block) {
+          flushParagraph();
+          flushList();
+          if (block.inner.trim()) {
+            output.push(`<div class="math-block">${renderKatexHtml(block.inner, true, block.original)}</div>`);
+          }
+          index = block.endIndex + 1;
+          if (block.trailing && block.trailing.trim()) {
+            paragraph.push(block.trailing.trim());
+          }
+          continue;
+        }
       }
       let match = line.match(/^\s{0,3}(#{1,3})\s+(.*)$/);
       if (match) {
@@ -2722,18 +2884,21 @@
         flushList();
         const level = match[1].length;
         output.push(`<h${level}>${renderInlineMarkdown(match[2])}</h${level}>`);
+        index += 1;
         continue;
       }
       if (/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
         flushParagraph();
         flushList();
         output.push('<hr>');
+        index += 1;
         continue;
       }
       if (/^\s{0,3}>\s?/.test(line)) {
         flushParagraph();
         flushList();
         output.push(`<blockquote>${renderInlineMarkdown(line.replace(/^\s{0,3}>\s?/, ''))}</blockquote>`);
+        index += 1;
         continue;
       }
       match = line.match(/^\s*[-*+]\s+(.*)$/);
@@ -2742,6 +2907,7 @@
         if (listType && listType !== 'ul') flushList();
         listType = 'ul';
         listItems.push(match[1]);
+        index += 1;
         continue;
       }
       match = line.match(/^\s*\d+[.)、]\s+(.*)$/);
@@ -2750,10 +2916,12 @@
         if (listType && listType !== 'ol') flushList();
         listType = 'ol';
         listItems.push(match[1]);
+        index += 1;
         continue;
       }
       if (listType) flushList();
       paragraph.push(line.trim());
+      index += 1;
     }
     if (inCode) output.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
     flushParagraph();
@@ -2808,7 +2976,7 @@
   function updateAiBanner() {
     const banner = byId('aiConfigBanner');
     if (!banner) return;
-    const visible = aiSettingsNeedsKey() && state.ai.tab !== 'ocr';
+    const visible = aiSettingsNeedsKey() && !['ocr', 'history'].includes(state.ai.tab);
     setHidden(banner, !visible);
   }
 
@@ -3083,7 +3251,7 @@
   }
 
   function setAiTab(tab) {
-    const target = ['summary', 'chat', 'ocr'].includes(tab) ? tab : 'summary';
+    const target = ['summary', 'chat', 'ocr', 'history'].includes(tab) ? tab : 'summary';
     state.ai.tab = target;
     $$('.ai-tab').forEach((button) => {
       const active = button.dataset.aiTab === target;
@@ -3094,6 +3262,9 @@
     updateAiBanner();
     if (target === 'chat') {
       window.requestAnimationFrame(scrollAiChatToBottom);
+    }
+    if (target === 'history') {
+      loadAiSessions(false);
     }
   }
 
@@ -3112,17 +3283,98 @@
     else element.textContent = message;
   }
 
-  function resetReaderAiForNewDoc() {
+  function currentAiSessionKey() {
+    const doc = state.reader.doc;
+    if (!doc) return null;
+    const key = String(doc.fingerprint || doc.doc_id || '').trim();
+    return key || null;
+  }
+
+  function collectAiChatMessagesForSave() {
+    const messages = state.ai.chat.messages || [];
+    const cleaned = [];
+    for (let index = 0; index < messages.length; index += 1) {
+      const current = messages[index];
+      if (!current || current.role !== 'user' || typeof current.content !== 'string' || !current.content.trim() || current.streaming) continue;
+      const next = messages[index + 1];
+      if (next && next.role === 'assistant' && !next.streaming && !next.error
+        && typeof next.content === 'string' && next.content.trim()) {
+        cleaned.push({ role: 'user', content: current.content }, { role: 'assistant', content: next.content });
+        index += 1;
+      }
+    }
+    return cleaned;
+  }
+
+  function buildAiSessionPayload() {
+    const doc = state.reader.doc;
+    const summary = state.ai.summary || {};
+    const content = typeof summary.content === 'string' ? summary.content : '';
+    const hasSummary = Boolean(content.trim());
+    const mode = summary.mode || 'summary';
+    const rangeInput = byId('aiSummaryRange');
+    return {
+      doc_name: (doc && doc.filename) || '未命名.pdf',
+      page_count: Number(doc && doc.page_count) || 0,
+      summary: hasSummary ? {
+        mode,
+        mode_label: summary.modeLabel || AI_SUMMARY_MODES[mode] || mode,
+        page_range: String(summary.pageRange != null ? summary.pageRange : (rangeInput ? rangeInput.value : '') || '').trim(),
+        content,
+        meta: summary.meta || {},
+        updated_at: summary.updatedAt || new Date().toISOString(),
+      } : null,
+      chat_messages: collectAiChatMessagesForSave(),
+      updated_at: new Date().toISOString(),
+    };
+  }
+
+  async function persistAiSession() {
+    const key = currentAiSessionKey();
+    if (!key) return null;
+    const payload = buildAiSessionPayload();
+    if (!payload.summary && !payload.chat_messages.length) return null;
+    try {
+      const saved = await api(`/api/ai/sessions/${encodeURIComponent(key)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (currentAiSessionKey() === key) loadAiSessions(false);
+      return saved;
+    } catch (error) {
+      console.warn('自动保存 AI 历史会话失败：', error);
+      return null;
+    }
+  }
+
+  async function syncAiSessionAfterClear() {
+    const key = currentAiSessionKey();
+    if (!key) return;
+    const payload = buildAiSessionPayload();
+    if (payload.summary || payload.chat_messages.length) {
+      await persistAiSession();
+      return;
+    }
+    try {
+      await api(`/api/ai/sessions/${encodeURIComponent(key)}`, { method: 'DELETE' });
+    } catch (error) {
+      if (!(error && error.status === 404)) console.warn('删除 AI 历史会话失败：', error);
+    }
+    loadAiSessions(false);
+  }
+
+  function resetAiSummaryAndChatState() {
     const ai = state.ai;
-    for (const controller of [ai.summary.controller, ai.chat.controller, ai.ocr.controller]) {
+    for (const controller of [ai.summary.controller, ai.chat.controller]) {
       if (controller) {
         try { controller.abort(); } catch (error) { /* ignore */ }
       }
     }
-    ai.summary = { content: '', mode: 'summary', modeLabel: '核心速览', busy: false, controller: null, meta: null, error: '' };
+    ai.summary = { content: '', mode: 'summary', modeLabel: '核心速览', busy: false, controller: null, meta: null, error: '', pageRange: '', updatedAt: '' };
     ai.chat = { messages: [], busy: false, controller: null };
-    ai.ocr = { job: null, busy: false, controller: null };
-
+    const modeSelect = byId('aiSummaryMode');
+    if (modeSelect) modeSelect.value = 'summary';
     byId('aiSummaryOutput').innerHTML = `<div class="ai-placeholder">${AI_SUMMARY_PLACEHOLDER}</div>`;
     setHidden(byId('aiSummaryActions'), true);
     setHidden(byId('aiSummaryMeta'), true);
@@ -3135,6 +3387,231 @@
     byId('aiChatInput').value = '';
     byId('aiChatSendBtn').disabled = false;
     setHidden(byId('aiChatStopBtn'), true);
+  }
+
+  function applyAiSessionToUi(session, { restored = false } = {}) {
+    const ai = state.ai;
+    for (const controller of [ai.summary.controller, ai.chat.controller]) {
+      if (controller) {
+        try { controller.abort(); } catch (error) { /* ignore */ }
+      }
+    }
+    const rawSummary = session && session.summary;
+    const summary = rawSummary && typeof rawSummary.content === 'string' && rawSummary.content.trim() ? rawSummary : null;
+    if (summary) {
+      const mode = summary.mode || 'summary';
+      const modeLabel = summary.mode_label || AI_SUMMARY_MODES[mode] || '核心速览';
+      ai.summary = {
+        content: summary.content,
+        mode,
+        modeLabel,
+        busy: false,
+        controller: null,
+        meta: summary.meta || null,
+        error: '',
+        pageRange: summary.page_range || '',
+        updatedAt: summary.updated_at || (session && session.updated_at) || '',
+      };
+      const modeSelect = byId('aiSummaryMode');
+      if (modeSelect && Array.from(modeSelect.options).some((option) => option.value === mode)) {
+        modeSelect.value = mode;
+      }
+      byId('aiSummaryRange').value = ai.summary.pageRange;
+      byId('aiSummaryOutput').innerHTML = renderMarkdownLite(ai.summary.content);
+      setHidden(byId('aiSummaryActions'), false);
+      renderSummaryMeta();
+      setAiStatus(
+        'aiSummaryStatus',
+        'success',
+        `${restored ? '已恢复本机历史总结' : '已加载历史总结'}${ai.summary.updatedAt ? ` · ${formatDate(ai.summary.updatedAt)}` : ''}`,
+      );
+    } else {
+      ai.summary = { content: '', mode: 'summary', modeLabel: '核心速览', busy: false, controller: null, meta: null, error: '', pageRange: '', updatedAt: '' };
+      byId('aiSummaryOutput').innerHTML = `<div class="ai-placeholder">${AI_SUMMARY_PLACEHOLDER}</div>`;
+      setHidden(byId('aiSummaryActions'), true);
+      setHidden(byId('aiSummaryMeta'), true);
+      setHidden(byId('aiSummaryStatus'), true);
+      byId('aiSummaryRange').value = '';
+      byId('aiSummarizeBtn').disabled = false;
+      setHidden(byId('aiSummaryStopBtn'), true);
+    }
+    const messages = (session && Array.isArray(session.chat_messages) ? session.chat_messages : [])
+      .filter((message) => message
+        && (message.role === 'user' || message.role === 'assistant')
+        && typeof message.content === 'string'
+        && message.content.trim())
+      .map((message) => ({ role: message.role, content: message.content }));
+    ai.chat = { messages, busy: false, controller: null };
+    renderAiChatMessages(false);
+    byId('aiChatSendBtn').disabled = false;
+    setHidden(byId('aiChatStopBtn'), true);
+    updateAiBanner();
+  }
+
+  async function restoreAiSessionForDoc(docId) {
+    const doc = state.reader.doc;
+    if (!doc || doc.doc_id !== docId) return false;
+    const key = currentAiSessionKey();
+    if (!key) return false;
+    try {
+      const session = await api(`/api/ai/sessions/${encodeURIComponent(key)}`);
+      if (!state.reader.doc || state.reader.doc.doc_id !== docId) return false;
+      if (state.ai.summary.busy || state.ai.chat.busy) return false;
+      if (!session || (!session.summary && !(session.chat_messages || []).length)) return false;
+      applyAiSessionToUi(session, { restored: true });
+      return true;
+    } catch (error) {
+      if (!(error && error.status === 404)) console.warn('读取 AI 历史会话失败：', error);
+      return false;
+    }
+  }
+
+  async function loadAiSessions(showError = false) {
+    if (state.ai.sessionsLoading) return;
+    state.ai.sessionsLoading = true;
+    try {
+      const data = await api('/api/ai/sessions');
+      state.ai.sessions = Array.isArray(data.items) ? data.items : [];
+      state.ai.sessionsLoaded = true;
+      renderAiHistoryList();
+    } catch (error) {
+      if (!state.ai.sessionsLoaded) {
+        const list = byId('aiHistoryList');
+        if (list) list.innerHTML = `<div class="ai-placeholder compact">读取历史会话失败：${escapeHtml(error.message || '未知错误')}</div>`;
+      }
+      if (showError) toast(error.message || '读取历史会话失败', 'error', 4200);
+    } finally {
+      state.ai.sessionsLoading = false;
+    }
+  }
+
+  function renderAiHistoryList() {
+    const list = byId('aiHistoryList');
+    if (!list) return;
+    const items = Array.isArray(state.ai.sessions) ? state.ai.sessions : [];
+    if (!items.length) {
+      list.innerHTML = '<div class="ai-placeholder compact">还没有历史会话。打开 PDF 后生成总结或提问，会自动保存在本机，重启软件后仍可恢复。</div>';
+      return;
+    }
+    const currentKey = currentAiSessionKey();
+    list.innerHTML = items.map((item) => {
+      const key = String(item.session_key || '');
+      const modeLabel = item.summary_mode_label || AI_SUMMARY_MODES[item.summary_mode] || '总结';
+      const bits = [];
+      if (Number(item.page_count)) bits.push(`${Number(item.page_count)} 页`);
+      if (item.has_summary) bits.push(modeLabel);
+      if (Number(item.chat_count)) bits.push(`${Number(item.chat_count)} 条问答`);
+      bits.push(formatDate(item.updated_at));
+      const docName = item.doc_name || '未命名.pdf';
+      return `
+        <article class="ai-history-item${key === currentKey ? ' is-current' : ''}" data-ai-session-key="${escapeAttr(key)}">
+          <div class="ai-history-main">
+            <div class="ai-history-title">
+              <b title="${escapeAttr(docName)}">${escapeHtml(docName)}</b>
+              ${key === currentKey ? '<span class="ai-history-badge">当前文档</span>' : ''}
+            </div>
+            <small class="ai-history-meta">${escapeHtml(bits.join(' · '))}</small>
+            <p class="ai-history-preview">${escapeHtml(item.preview || '（暂无内容）')}</p>
+          </div>
+          <div class="ai-history-actions">
+            <button class="btn btn-soft btn-sm" type="button" data-ai-session-action="load">${icon('reader')}<span>加载</span></button>
+            <button class="btn btn-ghost btn-sm" type="button" data-ai-session-action="export">${icon('file')}<span>导出</span></button>
+            <button class="icon-btn icon-btn-sm" type="button" data-ai-session-action="delete" title="删除该历史会话" aria-label="删除该历史会话">${icon('trash')}</button>
+          </div>
+        </article>`;
+    }).join('');
+  }
+
+  async function loadAiSessionByKey(key) {
+    try {
+      const session = await api(`/api/ai/sessions/${encodeURIComponent(key)}`);
+      applyAiSessionToUi(session, { restored: false });
+      setAiTab('summary');
+      if (key !== currentAiSessionKey()) {
+        toast(`已加载「${session.doc_name || '历史文档'}」的 AI 记录；当前文档不同，新的提问将基于当前 PDF`, 'info', 4800);
+      } else {
+        toast('已加载本机历史会话', 'success', 2400);
+      }
+      renderAiHistoryList();
+    } catch (error) {
+      toast(error.message || '加载历史会话失败', 'error', 4600);
+    }
+  }
+
+  function buildAiSessionTranscript(session) {
+    const docName = session.doc_name || '未命名.pdf';
+    const lines = [
+      `# ${String(docName).replace(/\.pdf$/i, '') || 'document'} · AI 历史会话`,
+      '',
+      `> 文档：${docName}`,
+      `> 保存时间：${session.updated_at || '—'}`,
+      '',
+    ];
+    const summary = session.summary;
+    if (summary && typeof summary.content === 'string' && summary.content.trim()) {
+      lines.push(`## ${summary.mode_label || AI_SUMMARY_MODES[summary.mode] || '文档总结'}`, '');
+      if (summary.page_range) lines.push(`> 页码范围：${summary.page_range}`, '');
+      lines.push(summary.content.trim(), '');
+    }
+    const chats = (Array.isArray(session.chat_messages) ? session.chat_messages : [])
+      .filter((message) => message && (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string' && message.content.trim());
+    if (chats.length) {
+      lines.push('## 多轮问答', '');
+      let questionIndex = 0;
+      for (const message of chats) {
+        if (message.role === 'user') {
+          questionIndex += 1;
+          lines.push(`## 问题 ${questionIndex}`, '', message.content.trim(), '');
+        } else if (message.role === 'assistant') {
+          lines.push(`### 回答 ${questionIndex || 1}`, '', message.content.trim(), '');
+        }
+      }
+    }
+    return lines.join('\n').trim() + '\n';
+  }
+
+  async function exportAiSessionByKey(key) {
+    try {
+      const session = await api(`/api/ai/sessions/${encodeURIComponent(key)}`);
+      const hasSummary = Boolean(session.summary && typeof session.summary.content === 'string' && session.summary.content.trim());
+      const hasChat = Array.isArray(session.chat_messages) && session.chat_messages.some((message) => message && typeof message.content === 'string' && message.content.trim());
+      if (!hasSummary && !hasChat) {
+        toast('这条历史会话没有可导出的内容', 'warn', 2600);
+        return;
+      }
+      const stem = String(session.doc_name || 'document').replace(/\.pdf$/i, '') || 'document';
+      await exportAiContent('md', `${stem}_AI历史会话`, buildAiSessionTranscript(session), hasSummary ? 'summary' : 'chat');
+    } catch (error) {
+      toast(error.message || '导出历史会话失败', 'error', 4800);
+    }
+  }
+
+  async function deleteAiSessionByKey(key) {
+    const item = (state.ai.sessions || []).find((entry) => entry.session_key === key);
+    const label = (item && item.doc_name) || key;
+    if (!window.confirm(`确定删除「${label}」的本机 AI 历史会话吗？\n\n删除后无法恢复，原始 PDF 与已导出的文件不受影响。`)) return;
+    try {
+      await api(`/api/ai/sessions/${encodeURIComponent(key)}`, { method: 'DELETE' });
+      state.ai.sessions = (state.ai.sessions || []).filter((entry) => entry.session_key !== key);
+      if (key === currentAiSessionKey()) resetAiSummaryAndChatState();
+      renderAiHistoryList();
+      toast('已删除本机 AI 历史会话', 'info', 2400);
+      loadAiSessions(false);
+    } catch (error) {
+      toast(error.message || '删除历史会话失败', 'error', 4400);
+    }
+  }
+
+  function resetReaderAiForNewDoc() {
+    const ai = state.ai;
+    if (ai.ocr.controller) {
+      const controller = ai.ocr.controller;
+      if (controller) {
+        try { controller.abort(); } catch (error) { /* ignore */ }
+      }
+    }
+    resetAiSummaryAndChatState();
+    ai.ocr = { job: null, busy: false, controller: null };
     setHidden(byId('aiOcrStatus'), true);
     byId('aiOcrResult').innerHTML = `<div class="ai-placeholder compact">${AI_OCR_PLACEHOLDER}</div>`;
     setHidden(byId('aiOcrResultActions'), true);
@@ -3174,6 +3651,7 @@
     const controller = new AbortController();
     const mode = byId('aiSummaryMode').value || 'summary';
     const modeLabel = AI_SUMMARY_MODES[mode] || mode;
+    const pageRange = byId('aiSummaryRange').value.trim();
     ai.summary = {
       content: '',
       mode,
@@ -3182,6 +3660,8 @@
       controller,
       meta: null,
       error: '',
+      pageRange,
+      updatedAt: '',
     };
     setAiTab('summary');
     byId('aiSummaryOutput').innerHTML = '<div class="ai-placeholder">正在准备总结，请稍候…</div>';
@@ -3193,6 +3673,7 @@
     setAiStatus('aiSummaryStatus', 'loading', '正在分析文档…');
 
     let streamError = null;
+    let savedOnDone = false;
     try {
       await streamSseFetch(
         '/api/ai/summarize',
@@ -3221,10 +3702,13 @@
             summaryOutputScrollToBottom();
           } else if (event.type === 'done') {
             ai.summary.content = event.content || ai.summary.content;
+            ai.summary.updatedAt = new Date().toISOString();
             byId('aiSummaryOutput').innerHTML = renderMarkdownLite(ai.summary.content);
             setHidden(byId('aiSummaryActions'), false);
             setAiStatus('aiSummaryStatus', 'success',
               `总结完成 · ${event.mode_label || modeLabel}${event.map_reduce ? ` · ${event.chunk_count || ''} 个分段汇总` : ''}`);
+            savedOnDone = true;
+            persistAiSession();
           } else if (event.type === 'error') {
             streamError = new Error(event.message || 'AI 总结失败');
             streamError.code = event.code;
@@ -3262,6 +3746,10 @@
         ai.summary.controller = null;
         byId('aiSummarizeBtn').disabled = false;
         setHidden(byId('aiSummaryStopBtn'), true);
+        if (ai.summary.content && ai.summary.content.trim() && !savedOnDone) {
+          ai.summary.updatedAt = new Date().toISOString();
+          persistAiSession();
+        }
       }
     }
   }
@@ -3428,6 +3916,9 @@
         byId('aiChatSendBtn').disabled = false;
         setHidden(byId('aiChatStopBtn'), true);
         input.focus();
+        const hasAssistantReply = ai.chat.messages.some((message) =>
+          message.role === 'assistant' && typeof message.content === 'string' && message.content.trim());
+        if (hasAssistantReply) persistAiSession();
       }
     }
   }
@@ -3449,6 +3940,7 @@
     byId('aiChatSendBtn').disabled = false;
     setHidden(byId('aiChatStopBtn'), true);
     renderAiChatMessages(false);
+    syncAiSessionAfterClear();
   }
 
   function buildAiChatTranscript() {
@@ -3636,6 +4128,19 @@
       if (job) generateSearchablePdf(job.job_id, { modal: true, button: byId('aiOcrPdfBtn') });
     });
 
+    byId('aiHistoryRefreshBtn').addEventListener('click', () => loadAiSessions(true));
+    byId('aiHistoryList').addEventListener('click', (event) => {
+      const button = event.target.closest('[data-ai-session-action]');
+      if (!button) return;
+      const item = button.closest('[data-ai-session-key]');
+      const key = item && item.dataset.aiSessionKey;
+      if (!key) return;
+      const action = button.dataset.aiSessionAction;
+      if (action === 'load') loadAiSessionByKey(key);
+      else if (action === 'export') exportAiSessionByKey(key);
+      else if (action === 'delete') deleteAiSessionByKey(key);
+    });
+
     window.addEventListener('beforeunload', () => {
       for (const controller of [state.ai.summary.controller, state.ai.chat.controller, state.ai.ocr.controller]) {
         if (controller) {
@@ -3645,6 +4150,7 @@
     });
     resetReaderAiForNewDoc();
     syncAiSettingsUi();
+    loadAiSessions(false);
   }
 
   /* ------------------------------------------------------------------------

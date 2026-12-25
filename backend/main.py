@@ -819,6 +819,29 @@ class AIExportRequest(BaseModel):
     kind: Literal["summary", "chat", "other"] = "summary"
 
 
+class AISessionSummaryPayload(BaseModel):
+    mode: str | None = Field(None, max_length=40)
+    mode_label: str | None = Field(None, max_length=80)
+    page_range: str | None = Field(None, max_length=200)
+    content: str | None = Field(None, max_length=500_000)
+    meta: dict[str, Any] | None = None
+    updated_at: str | None = Field(None, max_length=80)
+
+
+class AISessionChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=100_000)
+    created_at: str | None = Field(None, max_length=80)
+
+
+class AISessionSaveRequest(BaseModel):
+    doc_name: str | None = Field(None, max_length=300)
+    page_count: int | None = Field(None, ge=0, le=1_000_000)
+    summary: AISessionSummaryPayload | None = None
+    chat_messages: list[AISessionChatMessage] | None = Field(None, max_length=500)
+    updated_at: str | None = Field(None, max_length=80)
+
+
 @app.get("/api/ai/settings")
 def ai_get_settings() -> dict[str, Any]:
     return ai_service.get_public_settings()
@@ -993,6 +1016,28 @@ async def ai_export(payload: AIExportRequest) -> dict[str, Any]:
         params={"format": payload.format, "kind": payload.kind, "chars": len(content), "title": title},
         extras={**result, "content_kind": payload.kind},
     )
+
+
+@app.get("/api/ai/sessions")
+def ai_sessions_list() -> dict[str, Any]:
+    items = ai_service.list_ai_sessions()
+    return {"items": items, "total": len(items)}
+
+
+@app.get("/api/ai/sessions/{session_key}")
+def ai_sessions_get(session_key: str) -> dict[str, Any]:
+    return ai_service.get_ai_session(session_key)
+
+
+@app.put("/api/ai/sessions/{session_key}")
+def ai_sessions_put(session_key: str, payload: AISessionSaveRequest) -> dict[str, Any]:
+    return ai_service.save_ai_session(session_key, payload.model_dump(exclude_unset=True))
+
+
+@app.delete("/api/ai/sessions/{session_key}")
+def ai_sessions_delete(session_key: str) -> dict[str, Any]:
+    ai_service.delete_ai_session(session_key)
+    return {"ok": True, "session_key": session_key}
 
 
 # ---------------------------------------------------------------------------

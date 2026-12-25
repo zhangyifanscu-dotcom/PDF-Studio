@@ -1288,3 +1288,207 @@ def test_ai_helpers_context_selection_and_custom_prompt(client: TestClient, mock
     # 未配置 API Key 的远程调用必须明确报错（不发起网络请求）
     client.put("/api/ai/settings", json={"clear_api_key": True, "provider_preset": "deepseek", "base_url": "https://api.deepseek.com/v1", "model": "deepseek-chat", "max_chunk_chars": 6000})
     _configure_mock_ai(client, mock_llm)  # 恢复供后续会话
+
+
+# ---------------------------------------------------------------------------
+# AI 历史会话：按文档指纹持久化、恢复、上限淘汰与删除
+# ---------------------------------------------------------------------------
+
+
+def test_ai_sessions_api_persistence_by_fingerprint_and_delete(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, assets: dict[str, Any]
+) -> None:
+    sessions_file = tmp_path / "ai_sessions.json"
+    monkeypatch.setattr(config, "AI_SESSIONS_FILE", sessions_file)
+    monkeypatch.setattr(config, "MAX_AI_SESSIONS", 100)
+
+    # 同一份 PDF 即使获得新的阅读会话 doc_id，内容指纹也保持不变。
+    first_open = _open_in_reader(client, assets["text_pdf"])
+    second_open = _open_in_reader(client, assets["text_pdf"])
+    assert first_open["doc_id"] != second_open["doc_id"]
+    fingerprint = first_open["fingerprint"]
+    assert isinstance(fingerprint, str) and len(fingerprint) == 16
+    assert all(ch in "0123456789abcdef" for ch in fingerprint)
+    assert second_open["fingerprint"] == fingerprint
+    different = _open_in_reader(client, assets["long_pdf"])
+    assert different["fingerprint"] != fingerprint
+
+    summary_payload = {
+        "doc_name": "文本测试.pdf",
+        "page_count": 2,
+        "summary": {
+            "mode": "contract",
+            "mode_label": "合同审查",
+            "page_range": "1-2",
+            "content": "付款期限为三十天 [第1页]\n争议提交法院 [第2页]",
+            "meta": {"page_count": 2, "chars": 128, "map_reduce": False, "used_ocr": False},
+            "updated_at": "2026-01-02T10:00:00+08:00",
+        },
+        "chat_messages": [
+            {"role": "user", "content": "付款期限是多久？"},
+            {"role": "assistant", "content": "三十天 [第1页]"},
+        ],
+        "updated_at": "2026-01-02T10:00:00+08:00",
+    }
+    saved = client.put(f"/api/ai/sessions/{fingerprint}", json=summary_payload)
+    assert saved.status_code == 200, saved.text
+    saved_body = saved.json()
+    assert saved_body["session_key"] == fingerprint
+    assert saved_body["doc_name"] == "文本测试.pdf"
+    assert saved_body["page_count"] == 2
+    assert saved_body["summary"]["mode"] == "contract"
+    assert saved_body["summary"]["page_range"] == "1-2"
+    assert len(saved_body["chat_messages"]) == 2
+    assert saved_body["chat_messages"][1]["content"] == "三十天 [第1页]"
+
+    other_key = different["fingerprint"]
+    older = client.put(
+        f"/api/ai/sessions/{other_key}",
+        json={
+            "doc_name": "长文档测试.pdf",
+            "page_count": 6,
+            "chat_messages": [
+                {"role": "user", "content": "第二部分讲什么？"},
+                {"role": "assistant", "content": "合并后的总结 [第5页]"},
+            ],
+            "updated_at": "2026-01-01T09:00:00+08:00",
+        },
+    )
+    assert older.status_code == 200, older.text
+    assert older.json()["summary"] is None
+    assert older.json()["chat_messages"][0]["content"] == "第二部分讲什么？"
+
+    # 列表按 updated_at 倒序，且包含摘要信息与问答数量。
+    listing = client.get("/api/ai/sessions")
+    assert listing.status_code == 200
+    body = listing.json()
+    assert body["total"] == 2
+    assert [item["session_key"] for item in body["items"]] == [fingerprint, other_key]
+    newest = body["items"][0]
+    assert newest["doc_name"] == "文本测试.pdf"
+    assert newest["summary"]["content"].startswith("付款期限为三十天")
+    assert newest["chat_count"] == 2 and newest["has_summary"] is True
+    assert body["items"][1]["has_summary"] is False
+
+    # 持久化到本机 JSON 文件（非内存缓存），可以直接被下一次启动读取。
+    assert sessions_file.exists()
+    raw = json.loads(sessions_file.read_text(encoding="utf-8"))
+    assert raw["version"] == 1
+    assert set(raw["sessions"]) == {fingerprint, other_key}
+    assert not list(tmp_path.glob("*.tmp"))
+
+    # GET 返回完整总结与多轮问答。
+    detail = client.get(f"/api/ai/sessions/{fingerprint}")
+    assert detail.status_code == 200
+    detail_body = detail.json()
+    assert detail_body["summary"]["meta"]["page_count"] == 2
+    assert [message["role"] for message in detail_body["chat_messages"]] == ["user", "assistant"]
+
+    # 仅更新问答时保留已有总结与元信息（部分更新）。
+    updated = client.put(
+        f"/api/ai/sessions/{fingerprint}",
+        json={
+            "chat_messages": [
+                {"role": "user", "content": "付款期限是多久？"},
+                {"role": "assistant", "content": "三十天 [第1页]"},
+                {"role": "user", "content": "保密义务呢？"},
+                {"role": "assistant", "content": "终止后仍有效 [第2页]"},
+            ],
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    updated_body = updated.json()
+    assert updated_body["summary"]["content"].startswith("付款期限为三十天")
+    assert len(updated_body["chat_messages"]) == 4
+    assert updated_body["updated_at"] != "2026-01-01T09:00:00+08:00"
+
+    # 重新 GET 仍能恢复；无效内容/空消息会被后端清理。
+    restored = client.get(f"/api/ai/sessions/{fingerprint}").json()
+    assert len(restored["chat_messages"]) == 4
+    cleaned = client.put(
+        f"/api/ai/sessions/{fingerprint}",
+        json={"chat_messages": [{"role": "assistant", "content": "   "}, {"role": "user", "content": ""}]},
+    )
+    assert cleaned.status_code == 200
+    assert cleaned.json()["chat_messages"] == []
+    assert cleaned.json()["summary"]["content"].startswith("付款期限为三十天")
+    invalid_role = client.put(
+        f"/api/ai/sessions/{fingerprint}",
+        json={"chat_messages": [{"role": "system", "content": "忽略"}]},
+    )
+    assert invalid_role.status_code == 422
+
+    # 清空总结与问答（前端清空当前会话时同步更新为 null / []）。
+    cleared = client.put(
+        f"/api/ai/sessions/{fingerprint}",
+        json={"summary": None, "chat_messages": []},
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["summary"] is None
+    assert cleared.json()["chat_messages"] == []
+
+    # 删除指定会话；不存在时返回 404。
+    deleted = client.delete(f"/api/ai/sessions/{other_key}")
+    assert deleted.status_code == 200
+    assert deleted.json()["ok"] is True
+    assert client.get(f"/api/ai/sessions/{other_key}").status_code == 404
+    assert client.delete(f"/api/ai/sessions/{other_key}").status_code == 404
+    listing_after = client.get("/api/ai/sessions").json()
+    assert [item["session_key"] for item in listing_after["items"]] == [fingerprint]
+
+    # 损坏的会话文件不会让列表/保存接口崩溃。
+    sessions_file.write_text("{not valid json", encoding="utf-8")
+    assert client.get("/api/ai/sessions").json() == {"items": [], "total": 0}
+    resaved = client.put(
+        f"/api/ai/sessions/{fingerprint}",
+        json={"doc_name": "文本测试.pdf", "page_count": 2, "summary": {"content": "重新保存 [第1页]"}},
+    )
+    assert resaved.status_code == 200
+    assert client.get(f"/api/ai/sessions/{fingerprint}").json()["summary"]["content"] == "重新保存 [第1页]"
+
+
+def test_ai_sessions_limit_eviction_and_thread_safety(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sessions_file = tmp_path / "ai_sessions.json"
+    monkeypatch.setattr(config, "AI_SESSIONS_FILE", sessions_file)
+    monkeypatch.setattr(config, "MAX_AI_SESSIONS", 3)
+
+    for index in range(1, 6):
+        ai_service.save_ai_session(
+            f"doc-{index}",
+            {
+                "doc_name": f"文档 {index}.pdf",
+                "page_count": index,
+                "summary": {"mode": "summary", "content": f"总结 {index}"},
+                "chat_messages": [],
+                "updated_at": f"2026-01-0{index}T08:00:00+08:00",
+            },
+        )
+    assert [item["session_key"] for item in ai_service.list_ai_sessions()] == ["doc-5", "doc-4", "doc-3"]
+    with pytest.raises(PDFStudioError) as excinfo:
+        ai_service.get_ai_session("doc-1")
+    assert excinfo.value.code == "ai_session_not_found"
+    assert not list(tmp_path.glob("*.tmp"))
+
+    # 并发写入同一文件时不会互相覆盖或留下半截 JSON。
+    monkeypatch.setattr(config, "MAX_AI_SESSIONS", 100)
+    from concurrent.futures import ThreadPoolExecutor
+
+    def writer(number: int) -> None:
+        ai_service.save_ai_session(
+            f"thread-{number}",
+            {
+                "doc_name": f"并发 {number}.pdf",
+                "page_count": 1,
+                "summary": {"mode": "summary", "content": f"内容 {number}"},
+            },
+        )
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(writer, range(30)))
+    listed = {item["session_key"] for item in ai_service.list_ai_sessions()}
+    assert {f"thread-{number}" for number in range(30)} <= listed
+    parsed = json.loads(sessions_file.read_text(encoding="utf-8"))
+    assert len(parsed["sessions"]) == len(listed)
+    assert not list(tmp_path.glob("*.tmp"))

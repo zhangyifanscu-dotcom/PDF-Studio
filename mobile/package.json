@@ -1,7 +1,7 @@
 {
   "name": "pdf-studio-mobile",
   "private": true,
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "PDF Studio Android 移植版：基于 Capacitor 的 100% 离线 PDF 工具集",
   "type": "module",
   "scripts": {
@@ -23,7 +23,9 @@
     "@capacitor/preferences": "^7.0.4",
     "@capacitor/splash-screen": "^7.0.5",
     "@capacitor/status-bar": "^7.0.6",
+    "@types/katex": "^0.16.8",
     "docx": "^9.5.1",
+    "katex": "^0.19.2",
     "lucide-react": "^0.468.0",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "4.10.38",

@@ -7,7 +7,9 @@ import {
   Download,
   Eye,
   EyeOff,
+  FolderOpen,
   FileText,
+  History,
   KeyRound,
   LoaderCircle,
   MessageCircle,
@@ -18,6 +20,7 @@ import {
   ShieldCheck,
   Sparkles,
   Square,
+  Trash2,
   TriangleAlert,
 } from 'lucide-react';
 import { useApp } from '../state';
@@ -42,11 +45,95 @@ import { copyToClipboard, saveToDevice } from '../lib/native';
 import { APP_VERSION } from '../lib/updater';
 import { errorMessage, resolveExportFilename, stripExtension } from '../lib/utils';
 import { loadAiSettings, safeAddHistory, saveAiSettings } from '../lib/storage';
+import {
+  AI_HISTORY_MAX_SESSIONS,
+  deleteAiSession,
+  getAiSession,
+  listAiSessions,
+  saveAiSession,
+  type AiSessionListItem,
+  type AiStoredSession,
+  type AiStoredSummary,
+} from '../lib/aiHistory';
 
 interface ChatItem {
   role: 'user' | 'assistant';
   content: string;
   failed?: boolean;
+}
+
+interface SummaryMeta {
+  chunks?: number;
+  pages?: number;
+  provider?: string;
+  model?: string;
+  [key: string]: unknown;
+}
+
+interface DocIdentity {
+  fingerprint: string;
+  docName: string;
+  pageCount: number;
+}
+
+function normalizeSummaryModeId(modeId: string): string {
+  return SUMMARY_MODES.some((mode) => mode.id === modeId) ? modeId : 'summary';
+}
+
+function formatSessionTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value || '—';
+  return date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function chatsForHistory(chats: ChatItem[]): Array<{ role: 'user' | 'assistant'; content: string }> {
+  const cleaned: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  for (let index = 0; index < chats.length; index += 1) {
+    const current = chats[index];
+    if (current.role !== 'user' || !current.content.trim()) continue;
+    const next = chats[index + 1];
+    if (next && next.role === 'assistant' && !next.failed && next.content.trim()) {
+      cleaned.push({ role: 'user', content: current.content }, { role: 'assistant', content: next.content });
+      index += 1;
+    }
+  }
+  return cleaned;
+}
+
+function buildSessionRecord(
+  doc: DocIdentity,
+  snapshot: {
+    summaryText: string;
+    summaryMode: string;
+    summaryMeta: SummaryMeta | null;
+    chats: ChatItem[];
+  },
+): AiStoredSession | null {
+  if (!doc.fingerprint) return null;
+  const updatedAt = new Date().toISOString();
+  const summaryContent = snapshot.summaryText.trim() ? snapshot.summaryText : '';
+  const mode = normalizeSummaryModeId(snapshot.summaryMode);
+  const modeInfo = getSummaryMode(mode);
+  const summary: AiStoredSummary | null = summaryContent
+    ? {
+        mode,
+        modeLabel: modeInfo.label,
+        pageRange: '',
+        content: summaryContent,
+        meta: snapshot.summaryMeta ? { ...snapshot.summaryMeta } : {},
+        updatedAt,
+      }
+    : null;
+  const chats = chatsForHistory(snapshot.chats);
+  if (!summary && !chats.length) return null;
+  return {
+    sessionKey: doc.fingerprint,
+    docName: doc.docName,
+    pageCount: doc.pageCount,
+    updatedAt,
+    summary,
+    chats,
+  };
 }
 
 function completedChatPairs(chats: ChatItem[]): Array<{ question: string; answer: string }> {
@@ -98,6 +185,40 @@ export default function AiPage() {
   const chatAbortRef = useRef<AbortController | null>(null);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historySessions, setHistorySessions] = useState<AiSessionListItem[]>([]);
+
+  // 以 ref 保存最新值，确保异步流式回复结束后保存的总是完整内容。
+  const summaryTextRef = useRef('');
+  const summaryModeRef = useRef('summary');
+  const summaryMetaRef = useRef<SummaryMeta | null>(null);
+  const chatsRef = useRef<ChatItem[]>([]);
+  // 每次重置/加载历史/删除/切换文档时递增，阻止已取消的旧请求回写并“复活”旧会话。
+  const sessionGenerationRef = useRef(0);
+  const docIdentityRef = useRef<DocIdentity>({ fingerprint: '', docName: 'document.pdf', pageCount: 0 });
+  docIdentityRef.current = {
+    fingerprint: app.docFingerprint || '',
+    docName: app.fileName || 'document.pdf',
+    pageCount: app.numPages || pdfDoc?.numPages || textPages?.length || 0,
+  };
+
+  const setSummaryTextNow = (value: string) => {
+    summaryTextRef.current = value;
+    setSummaryText(value);
+  };
+
+  const setChatsNow = (next: ChatItem[]) => {
+    chatsRef.current = next;
+    setChats(next);
+  };
+
+  const updateChatsNow = (updater: (current: ChatItem[]) => ChatItem[]) => {
+    const next = updater(chatsRef.current);
+    chatsRef.current = next;
+    setChats(next);
+  };
+
   useEffect(() => {
     let cancelled = false;
     loadAiSettings()
@@ -121,14 +242,16 @@ export default function AiPage() {
 
   // 打开文档或在 OCR 后回到本页时，重新读取当前文本（包含离线 OCR 覆盖）。
   useEffect(() => {
+    sessionGenerationRef.current += 1;
     summaryAbortRef.current?.abort();
     chatAbortRef.current?.abort();
     setSummaryRunning(false);
     setChatRunning(false);
-    setSummaryText('');
+    setSummaryTextNow('');
     setSummaryStatus('');
     setSummaryChunks(0);
-    setChats([]);
+    summaryMetaRef.current = null;
+    setChatsNow([]);
     setQuestion('');
     setChatStatus('');
     setHasOcrText(false);
@@ -161,6 +284,44 @@ export default function AiPage() {
     };
   }, [getAllTexts, hasTextOverride, pdfDoc, app.toast]);
 
+  // 打开同一份 PDF（含重启应用后重新打开）时，自动按文档指纹恢复总结与多轮问答历史。
+  useEffect(() => {
+    const fingerprint = app.docFingerprint;
+    if (!fingerprint) return;
+    const generation = sessionGenerationRef.current;
+    let cancelled = false;
+    getAiSession(fingerprint)
+      .then((session) => {
+        if (cancelled || !session) return;
+        if (generation !== sessionGenerationRef.current) return;
+        if (docIdentityRef.current.fingerprint !== fingerprint) return;
+        const rawSummary = session.summary;
+        if (rawSummary && rawSummary.content.trim()) {
+          const mode = normalizeSummaryModeId(rawSummary.mode);
+          summaryModeRef.current = mode;
+          summaryMetaRef.current = (rawSummary.meta || null) as SummaryMeta | null;
+          setSummaryMode(mode);
+          setSummaryTextNow(rawSummary.content);
+          const chunks = Number((rawSummary.meta as SummaryMeta | undefined)?.chunks);
+          setSummaryChunks(Number.isFinite(chunks) ? chunks : 0);
+          setSummaryStatus(`已恢复本机历史 · ${formatSessionTime(rawSummary.updatedAt)}`);
+        }
+        if (session.chats.length) {
+          setChatsNow(session.chats.map((item) => ({ role: item.role, content: item.content })));
+          setChatStatus('');
+        }
+        if ((rawSummary && rawSummary.content.trim()) || session.chats.length) {
+          app.toast('已恢复本机 AI 历史会话', 'info', 2400);
+        }
+      })
+      .catch((error) => {
+        console.warn('读取 AI 历史会话失败：', errorMessage(error));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [app.docFingerprint, app.toast, pdfDoc]);
+
   useEffect(() => {
     const node = chatScrollRef.current;
     if (node) node.scrollTop = node.scrollHeight;
@@ -173,6 +334,113 @@ export default function AiPage() {
   const missingKey = Boolean(settings && preset?.requiresApiKey && !settings.apiKey.trim());
   const chatPairs = useMemo(() => completedChatPairs(chats), [chats]);
   const hasExportable = Boolean(summaryText.trim() || chatPairs.length);
+
+  const saveRecordSafely = async (record: AiStoredSession | null) => {
+    if (!record) return;
+    try {
+      await saveAiSession(record);
+    } catch (error) {
+      // 自动静默保存失败不影响正常对话与总结。
+      console.warn('自动保存 AI 历史会话失败：', errorMessage(error));
+    }
+  };
+
+  const refreshHistorySessions = async () => {
+    setHistoryLoading(true);
+    try {
+      setHistorySessions(await listAiSessions());
+    } catch (error) {
+      app.toast(`读取历史会话失败：${errorMessage(error)}`, 'error', 3600);
+    } finally {
+      setHistoryLoading(false);
+    }
+  };
+
+  const openHistory = () => {
+    setHistoryOpen(true);
+    void refreshHistorySessions();
+  };
+
+  const applyHistorySession = (session: AiStoredSession) => {
+    sessionGenerationRef.current += 1;
+    summaryAbortRef.current?.abort();
+    chatAbortRef.current?.abort();
+    setSummaryRunning(false);
+    setChatRunning(false);
+    const rawSummary = session.summary;
+    if (rawSummary && rawSummary.content.trim()) {
+      const mode = normalizeSummaryModeId(rawSummary.mode);
+      summaryModeRef.current = mode;
+      summaryMetaRef.current = (rawSummary.meta || null) as SummaryMeta | null;
+      setSummaryMode(mode);
+      setSummaryTextNow(rawSummary.content);
+      const chunks = Number((rawSummary.meta as SummaryMeta | undefined)?.chunks);
+      setSummaryChunks(Number.isFinite(chunks) ? chunks : 0);
+      setSummaryStatus(`已加载本机历史 · ${formatSessionTime(rawSummary.updatedAt)}`);
+    } else {
+      summaryModeRef.current = 'summary';
+      summaryMetaRef.current = null;
+      setSummaryMode('summary');
+      setSummaryTextNow('');
+      setSummaryChunks(0);
+      setSummaryStatus('');
+    }
+    setChatsNow(session.chats.map((item) => ({ role: item.role, content: item.content })));
+    setChatStatus('');
+    setQuestion('');
+  };
+
+  const loadHistorySession = async (sessionKey: string) => {
+    if (!pdfDoc) {
+      app.toast('请先打开 PDF 后再加载历史会话', 'warn', 3200);
+      return;
+    }
+    try {
+      const session = await getAiSession(sessionKey);
+      if (!session) {
+        app.toast('未找到该历史会话', 'warn', 2600);
+        return;
+      }
+      applyHistorySession(session);
+      setHistoryOpen(false);
+      if (sessionKey !== docIdentityRef.current.fingerprint) {
+        app.toast('已加载往期文档的 AI 记录；新的提问将基于当前 PDF', 'info', 3800);
+      } else {
+        app.toast('已加载本机历史会话', 'success', 2400);
+      }
+    } catch (error) {
+      app.toast(`加载历史会话失败：${errorMessage(error)}`, 'error', 3600);
+    }
+  };
+
+  const deleteHistorySession = async (sessionKey: string) => {
+    const item = historySessions.find((entry) => entry.sessionKey === sessionKey);
+    if (!window.confirm(`删除「${item?.docName || '该文档'}」的本机 AI 历史会话？原始 PDF 与导出文件不受影响。`)) return;
+    try {
+      await deleteAiSession(sessionKey);
+      setHistorySessions((current) => current.filter((entry) => entry.sessionKey !== sessionKey));
+      if (sessionKey === docIdentityRef.current.fingerprint) {
+        sessionGenerationRef.current += 1;
+        summaryAbortRef.current?.abort();
+        chatAbortRef.current?.abort();
+        setSummaryRunning(false);
+        setChatRunning(false);
+        summaryMetaRef.current = null;
+        summaryModeRef.current = 'summary';
+        chatsRef.current = [];
+        setSummaryMode('summary');
+        setSummaryTextNow('');
+        setSummaryChunks(0);
+        setSummaryStatus('');
+        setChatsNow([]);
+        setChatStatus('');
+        setQuestion('');
+      }
+      app.toast('已删除本机 AI 历史会话', 'info', 2400);
+    } catch (error) {
+      app.toast(`删除历史会话失败：${errorMessage(error)}`, 'error', 3600);
+    }
+  };
 
   const openSettings = () => {
     if (!settings) return;
@@ -244,10 +512,16 @@ export default function AiPage() {
     }
     if (summaryRunning || chatRunning) return;
     if (!ensureBusinessReady() || !settings) return;
+    const capturedDoc: DocIdentity = { ...docIdentityRef.current };
+    const modeId = summaryMode;
+    const modeInfo = getSummaryMode(modeId);
+    const generation = ++sessionGenerationRef.current;
     const controller = new AbortController();
     summaryAbortRef.current = controller;
+    summaryModeRef.current = modeId;
+    summaryMetaRef.current = null;
     setSummaryRunning(true);
-    setSummaryText('');
+    setSummaryTextNow('');
     setSummaryChunks(0);
     setSummaryStatus('正在准备文档总结…');
     let finalText = '';
@@ -255,29 +529,45 @@ export default function AiPage() {
       const result = await runSummary({
         pages: textPages,
         settings,
-        modeId: summaryMode,
+        modeId,
         onDelta: (_delta, fullText) => {
           finalText = fullText;
-          setSummaryText(fullText);
+          setSummaryTextNow(fullText);
         },
         onStatus: setSummaryStatus,
         signal: controller.signal,
       });
       finalText = result.text;
-      setSummaryText(result.text);
+      const meta: SummaryMeta = {
+        chunks: result.chunks,
+        pages: textPages.length,
+        provider: settings.preset,
+        model: settings.model,
+      };
+      summaryMetaRef.current = meta;
+      setSummaryTextNow(result.text);
       setSummaryChunks(result.chunks);
       setSummaryStatus(result.chunks > 1 ? `已完成 · 长文档 ${result.chunks} 段分段提炼并汇总` : '已完成 · 单段总结');
-      app.toast(`${currentMode.label}总结已生成`, 'success', 2600);
+      app.toast(`${modeInfo.label}总结已生成`, 'success', 2600);
       safeAddHistory({
         operation: 'ai-summary',
-        label: `AI 文档总结 · ${currentMode.label}`,
+        label: `AI 文档总结 · ${modeInfo.label}`,
         sourceNames: [app.fileName || 'document.pdf'],
         outputNames: [],
         outputCount: 0,
         detail: `${textPages.length} 页 · ${textChars.toLocaleString()} 字符 · ${result.chunks > 1 ? `${result.chunks} 段汇总` : '单段生成'} · ${preset?.name || settings.preset} / ${settings.model}`,
-        params: { mode: summaryMode, chunks: result.chunks, chars: textChars, provider: settings.preset, model: settings.model },
+        params: { mode: modeId, chunks: result.chunks, chars: textChars, provider: settings.preset, model: settings.model },
         status: 'success',
       }).catch(() => undefined);
+      // 总结完成后自动静默保存到本机 IndexedDB。
+      if (generation === sessionGenerationRef.current) {
+        await saveRecordSafely(buildSessionRecord(capturedDoc, {
+          summaryText: result.text,
+          summaryMode: modeId,
+          summaryMeta: meta,
+          chats: chatsRef.current,
+        }));
+      }
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
         if (!finalText) setSummaryStatus('已停止生成');
@@ -286,6 +576,16 @@ export default function AiPage() {
         const message = errorMessage(error);
         setSummaryStatus(`生成失败：${message}`);
         app.toast(message, 'error', 5200);
+      }
+      if (finalText.trim()
+        && generation === sessionGenerationRef.current
+        && capturedDoc.fingerprint === docIdentityRef.current.fingerprint) {
+        await saveRecordSafely(buildSessionRecord(capturedDoc, {
+          summaryText: finalText,
+          summaryMode: modeId,
+          summaryMeta: summaryMetaRef.current,
+          chats: chatsRef.current,
+        }));
       }
     } finally {
       setSummaryRunning(false);
@@ -306,6 +606,8 @@ export default function AiPage() {
     }
     if (chatRunning || summaryRunning) return;
     if (!ensureBusinessReady() || !settings) return;
+    const capturedDoc: DocIdentity = { ...docIdentityRef.current };
+    const generation = ++sessionGenerationRef.current;
     const requestHistory: Array<{ role: 'user' | 'assistant'; content: string }> = chats
       .filter((item) => !item.failed && item.content.trim())
       .map((item) => ({ role: item.role, content: item.content }));
@@ -314,7 +616,7 @@ export default function AiPage() {
     setChatRunning(true);
     setChatStatus('正在结合文档内容回答…');
     setQuestion('');
-    setChats((current) => [...current, { role: 'user', content: clean }, { role: 'assistant', content: '' }]);
+    updateChatsNow((current) => [...current, { role: 'user', content: clean }, { role: 'assistant', content: '' }]);
     let finalText = '';
     try {
       const answer = await runChat({
@@ -325,7 +627,7 @@ export default function AiPage() {
         summary: summaryText || undefined,
         onDelta: (_delta, fullText) => {
           finalText = fullText;
-          setChats((current) => {
+          updateChatsNow((current) => {
             const next = [...current];
             for (let index = next.length - 1; index >= 0; index -= 1) {
               if (next[index].role === 'assistant') {
@@ -340,7 +642,7 @@ export default function AiPage() {
         signal: controller.signal,
       });
       finalText = answer;
-      setChats((current) => {
+      updateChatsNow((current) => {
         const next = [...current];
         for (let index = next.length - 1; index >= 0; index -= 1) {
           if (next[index].role === 'assistant') {
@@ -354,7 +656,7 @@ export default function AiPage() {
     } catch (error) {
       if (error instanceof DOMException && error.name === 'AbortError') {
         const kept = finalText || '（已停止生成）';
-        setChats((current) => {
+        updateChatsNow((current) => {
           const next = [...current];
           for (let index = next.length - 1; index >= 0; index -= 1) {
             if (next[index].role === 'assistant') {
@@ -367,7 +669,7 @@ export default function AiPage() {
         setChatStatus('已停止生成');
       } else {
         const message = errorMessage(error);
-        setChats((current) => {
+        updateChatsNow((current) => {
           const next = [...current];
           for (let index = next.length - 1; index >= 0; index -= 1) {
             if (next[index].role === 'assistant') {
@@ -383,6 +685,18 @@ export default function AiPage() {
     } finally {
       setChatRunning(false);
       chatAbortRef.current = null;
+      // 每轮问答回复结束后自动静默保存完整多轮记录。
+      if (capturedDoc.fingerprint
+        && generation === sessionGenerationRef.current
+        && capturedDoc.fingerprint === docIdentityRef.current.fingerprint) {
+        const record = buildSessionRecord(capturedDoc, {
+          summaryText: summaryTextRef.current,
+          summaryMode: summaryModeRef.current,
+          summaryMeta: summaryMetaRef.current,
+          chats: chatsRef.current,
+        });
+        if (record && record.chats.length) await saveRecordSafely(record);
+      }
     }
   };
 
@@ -449,7 +763,10 @@ export default function AiPage() {
             ) : '请稍候'}
           </span>
         </div>
-        <button type="button" className="btn btn-soft btn-sm" onClick={openSettings} disabled={!settings}><Settings size={16} />AI 设置</button>
+        <div className="ai-provider-actions">
+          <button type="button" className="btn btn-soft btn-sm" onClick={openHistory} title={`历史会话（最多保留 ${AI_HISTORY_MAX_SESSIONS} 份）`}><History size={15} />历史会话</button>
+          <button type="button" className="btn btn-soft btn-sm" onClick={openSettings} disabled={!settings}><Settings size={16} />AI 设置</button>
+        </div>
       </section>
 
       {missingKey ? (
@@ -501,7 +818,10 @@ export default function AiPage() {
                   key={mode.id}
                   type="button"
                   className={`template-card ${summaryMode === mode.id ? 'is-active' : ''}`}
-                  onClick={() => setSummaryMode(mode.id)}
+                  onClick={() => {
+                    summaryModeRef.current = mode.id;
+                    setSummaryMode(mode.id);
+                  }}
                   disabled={summaryRunning}
                   aria-pressed={summaryMode === mode.id}
                 >
@@ -609,7 +929,7 @@ export default function AiPage() {
             </form>
             {chatPairs.length ? <ExportNameField value={outputName} onChange={setOutputName} /> : null}
             <div className="chat-footnote">
-              <span>{chatRunning && chatStatus ? <><LoaderCircle size={13} className="spin" />{chatStatus}</> : '仅检索与问题相关的页面片段；完整对话保存在本机内存中，离开页面即清空。'}</span>
+              <span>{chatRunning && chatStatus ? <><LoaderCircle size={13} className="spin" />{chatStatus}</> : '仅检索与问题相关的页面片段；总结与每轮问答会自动保存在本机，重开同一 PDF 时自动恢复。'}</span>
               {chatPairs.length ? <button type="button" className="text-button" onClick={() => void exportNotes()}><Download size={14} />导出问答</button> : null}
             </div>
           </section>
@@ -625,6 +945,58 @@ export default function AiPage() {
           </div>
         </section>
       ) : null}
+
+      <Modal
+        open={historyOpen}
+        title="历史会话"
+        subtitle={`按文档指纹自动保存在本机 · 最多保留最近 ${AI_HISTORY_MAX_SESSIONS} 份文档的总结与问答`}
+        onClose={() => setHistoryOpen(false)}
+        size="lg"
+        footer={(
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setHistoryOpen(false)}>关闭</button>
+            <button type="button" className="btn btn-soft" onClick={() => void refreshHistorySessions()} disabled={historyLoading}>
+              {historyLoading ? <Spinner size={16} /> : <RefreshCw size={16} />}刷新
+            </button>
+          </>
+        )}
+      >
+        {historyLoading && !historySessions.length ? (
+          <div className="panel-loading"><Spinner size={22} /><span>正在读取本机历史会话…</span></div>
+        ) : !historySessions.length ? (
+          <div className="history-empty">
+            <span className="history-empty-icon"><History size={32} /></span>
+            <b>还没有历史会话</b>
+            <p>打开 PDF 并生成总结或提问后，会自动按文档指纹保存在本机；重启应用后重新打开同一 PDF 仍可恢复。</p>
+          </div>
+        ) : (
+          <div className="ai-history-modal-list">
+            {historySessions.map((item) => {
+              const current = item.sessionKey === app.docFingerprint;
+              const bits = [`${item.pageCount || app.numPages || 0} 页`];
+              if (item.hasSummary) bits.push(item.summaryModeLabel || '总结');
+              if (item.chatCount) bits.push(`${item.chatCount} 条问答`);
+              bits.push(formatSessionTime(item.updatedAt));
+              return (
+                <article key={item.sessionKey} className={`ai-history-modal-item ${current ? 'is-current' : ''}`}>
+                  <div className="ai-history-modal-copy">
+                    <div className="ai-history-modal-title">
+                      <b title={item.docName}>{item.docName}</b>
+                      {current ? <span className="ai-history-badge">当前文档</span> : null}
+                    </div>
+                    <small>{bits.join(' · ')}</small>
+                    <p>{item.preview || '（暂无内容）'}</p>
+                  </div>
+                  <div className="ai-history-modal-actions">
+                    <button type="button" className="btn btn-soft btn-sm" onClick={() => void loadHistorySession(item.sessionKey)}><FolderOpen size={14} />加载</button>
+                    <button type="button" className="btn btn-ghost btn-sm ai-history-delete" onClick={() => void deleteHistorySession(item.sessionKey)}><Trash2 size={14} />删除</button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={settingsOpen && draft !== null}

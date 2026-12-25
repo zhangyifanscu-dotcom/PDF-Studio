@@ -21,10 +21,10 @@
 
 #define MyAppName "PDF Studio"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.1"
+  #define MyAppVersion "1.0.2"
 #endif
 #ifndef MyAppVersionQuad
-  #define MyAppVersionQuad "1.0.1.0"
+  #define MyAppVersionQuad "1.0.2.0"
 #endif
 #define MyAppExeName "PDFStudio.exe"
 #define MyAppPublisher "Yifan Zhang & Gemini Neon"

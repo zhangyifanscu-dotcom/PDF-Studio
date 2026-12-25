@@ -7,6 +7,7 @@
   <meta name="theme-color" content="#0e1a2f">
   <title>PDF Studio · 全能 PDF 转换与阅读器</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop stop-color='%236786ff'/%3E%3Cstop offset='1' stop-color='%232fc8c0'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='17' fill='url(%23g)'/%3E%3Cpath d='M22 15h15l9 9v25H22z' fill='white' fill-opacity='.96'/%3E%3Cpath d='M37 15v10h9' fill='none' stroke='%234160f5' stroke-width='2.5'/%3E%3Cpath d='M28 34h12M28 40h8' stroke='%234160f5' stroke-linecap='round' stroke-width='2.5'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -326,6 +327,7 @@
                   <button class="ai-tab active" type="button" role="tab" aria-selected="true" data-ai-tab="summary">文档总结</button>
                   <button class="ai-tab" type="button" role="tab" aria-selected="false" data-ai-tab="chat">文档问答</button>
                   <button class="ai-tab" type="button" role="tab" aria-selected="false" data-ai-tab="ocr">OCR 识别</button>
+                  <button class="ai-tab" type="button" role="tab" aria-selected="false" data-ai-tab="history">历史会话</button>
                 </div>
                 <div class="ai-panels">
                   <section class="ai-panel active" data-ai-panel="summary" role="tabpanel">
@@ -400,6 +402,20 @@
                       <button class="btn btn-ghost btn-sm" id="aiOcrExportDocxBtn" type="button"><span>Word</span></button>
                       <button class="btn btn-ai btn-sm ai-ocr-pdf-btn" id="aiOcrPdfBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-reader"></use></svg><span>生成可搜索双层 PDF</span></button>
                     </div>
+                  </section>
+
+                  <section class="ai-panel" data-ai-panel="history" role="tabpanel">
+                    <div class="ai-history-head">
+                      <div>
+                        <b>本机历史会话</b>
+                        <small>按文档指纹自动保存总结与多轮问答，最多保留最近 100 份文档。</small>
+                      </div>
+                      <button class="btn btn-ghost btn-sm" id="aiHistoryRefreshBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>刷新</span></button>
+                    </div>
+                    <div class="ai-history-list" id="aiHistoryList">
+                      <div class="ai-placeholder compact">打开 PDF 并生成总结或提问后，会自动保存在本机。</div>
+                    </div>
+                    <p class="ai-history-tip">历史记录仅保存在本机 data/ai_sessions.json，删除会话不会影响原始 PDF 或已导出的文件。</p>
                   </section>
                 </div>
               </aside>
@@ -1545,6 +1561,7 @@
     <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8zM5 3l.6 1.6L7 5.2l-1.4.6L5 7.4l-.6-1.6L3 5.2l1.4-.6z"/></symbol>
   </svg>
 
+  <script src="/static/vendor/katex/katex.min.js" defer></script>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

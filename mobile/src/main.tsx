@@ -5,6 +5,7 @@ import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import App from './App';
 import { initPdfWorker } from './lib/pdfEngine';
+import 'katex/dist/katex.min.css';
 import './styles/app.css';
 
 async function configureNativeChrome() {

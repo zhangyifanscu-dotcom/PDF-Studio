@@ -145,7 +145,7 @@ export function Drawer() {
             </section>
           ))}
         </div>
-        <div className="drawer-foot">v1.0.1 · by Yifan Zhang &amp; Gemini Neon</div>
+        <div className="drawer-foot">v1.0.2 · by Yifan Zhang &amp; Gemini Neon</div>
       </aside>
     </div>
   );
@@ -228,7 +228,7 @@ export function Onboarding() {
           <div className="onboarding-orbit orbit-two" />
           <div className="onboarding-icon"><Icon size={54} /></div>
           <div className="onboarding-float-chip chip-a">{step === 0 ? '本机处理' : step === 1 ? '全屏阅读' : step === 2 ? 'OCR 识别' : '[第N页] 可点击'}</div>
-          <div className="onboarding-float-chip chip-b">{step === 0 ? 'v1.0.1' : step === 1 ? '搜索高亮' : step === 2 ? '一键导出' : '4 套总结模板'}</div>
+          <div className="onboarding-float-chip chip-b">{step === 0 ? 'v1.0.2' : step === 1 ? '搜索高亮' : step === 2 ? '一键导出' : '4 套总结模板'}</div>
         </div>
         <div className="onboarding-content">
           <span className="eyebrow">{current.eyebrow}</span>

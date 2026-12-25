@@ -26,7 +26,7 @@ from typing import Callable
 
 APP_NAME = "PDF Studio"
 APP_SUBTITLE = "全能 PDF 转换与阅读器"
-APP_VERSION = "1.0.1"
+APP_VERSION = "1.0.2"
 
 _PROJECT_DIR = Path(__file__).resolve().parent.parent
 IS_FROZEN = bool(getattr(sys, "frozen", False))
@@ -126,6 +126,8 @@ READER_UPLOAD_DIR = UPLOAD_DIR / "readers"
 OUTPUT_DIR = DATA_DIR / "outputs"
 HISTORY_FILE = DATA_DIR / "history.json"
 AI_SETTINGS_FILE = DATA_DIR / "ai_settings.json"
+#: AI 文档总结与多轮问答的本机历史会话（按文档内容指纹持久化）。
+AI_SESSIONS_FILE = DATA_DIR / "ai_sessions.json"
 # 界面偏好（如是否已完成入门教程）。不依赖浏览器 localStorage 的 origin（随机端口
 # 会让 localStorage 失效），因此持久化到数据目录，跨端口/跨重启保持一致。
 UI_SETTINGS_FILE = DATA_DIR / "ui_settings.json"
@@ -152,6 +154,7 @@ MAX_UPLOAD_MB = int(os.environ.get("PDF_STUDIO_MAX_UPLOAD_MB", "300"))
 MAX_UPLOAD_BYTES = MAX_UPLOAD_MB * 1024 * 1024
 MAX_IMAGES = 200
 MAX_HISTORY_ITEMS = 500
+MAX_AI_SESSIONS = 100
 MAX_READER_SESSIONS = 6
 MAX_SEARCH_RESULTS = 300
 

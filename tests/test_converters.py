@@ -267,6 +267,20 @@ def test_health_engines_and_frontend(client: TestClient) -> None:
     assert "PDF Studio" in html
     assert "/static/styles.css" in html and "/static/app.js" in html
     assert "cdn" not in html.lower()
+    # KaTeX 数学公式资产必须随 frontend/ 一起本地打包，不得引用外部 CDN。
+    assert "/static/vendor/katex/katex.min.css" in html
+    assert "/static/vendor/katex/katex.min.js" in html
+    assert 'src="http' not in html.lower() and "src='http" not in html.lower()
+    assert 'href="http' not in html.lower() and "href='http" not in html.lower()
+    katex_dir = config.FRONTEND_DIR / "vendor" / "katex"
+    assert (katex_dir / "katex.min.js").is_file() and (katex_dir / "katex.min.css").is_file()
+    woff2_fonts = sorted((katex_dir / "fonts").glob("*.woff2"))
+    assert len(woff2_fonts) >= 20, f"KaTeX woff2 字体不完整：{len(woff2_fonts)}"
+    for asset_name, min_size in (("katex.min.js", 100_000), ("katex.min.css", 10_000)):
+        asset_response = client.get(f"/static/vendor/katex/{asset_name}")
+        assert asset_response.status_code == 200 and len(asset_response.content) >= min_size
+    font_response = client.get(f"/static/vendor/katex/fonts/{woff2_fonts[0].name}")
+    assert font_response.status_code == 200 and len(font_response.content) > 1000
     for marker in (
         'data-page="about"',
         "关于软件",
@@ -279,6 +293,10 @@ def test_health_engines_and_frontend(client: TestClient) -> None:
     js = client.get("/static/app.js")
     assert css.status_code == 200 and len(css.content) > 5000
     assert js.status_code == 200 and len(js.content) > 5000
+    js_text = js.text
+    # AI 历史会话前端联动与本地 KaTeX 渲染入口。
+    assert 'data-ai-tab="history"' in html and 'id="aiHistoryList"' in html
+    assert '/api/ai/sessions' in js_text and 'katex.renderToString' in js_text
 
     # 面向最终用户的更新卡片：不再暴露仓库 / 渠道 / 分支 / Token 技术表单，
     # 只保留版本、检查时间、状态徽章、自动检查开关与「检查更新」按钮。

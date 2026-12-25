@@ -11,7 +11,7 @@ from backend import __version__, config
 
 
 def test_release_version() -> None:
-    assert __version__ == config.APP_VERSION == "1.0.1"
+    assert __version__ == config.APP_VERSION == "1.0.2"
 
 
 def test_non_frozen_defaults_to_project_data(tmp_path: Path) -> None:

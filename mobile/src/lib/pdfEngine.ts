@@ -52,6 +52,16 @@ export interface RenderBlobResult {
   pixelHeight: number;
 }
 
+export interface ThumbnailRenderOptions {
+  /** 目标像素宽度（默认约 160px，足够手机缩略图清晰又节省内存）。 */
+  targetWidth?: number;
+  rotation?: number;
+  /** JPEG 压缩质量（默认 0.68）。 */
+  quality?: number;
+  signal?: AbortSignal;
+  background?: string;
+}
+
 let workerReady = false;
 
 /** 将 pdf.js Worker 指向 Vite 打包出的本地模块（绝不使用 CDN）。 */
@@ -224,6 +234,43 @@ export async function renderPageToBlob(
     // 尽早释放大画布，降低连续渲染时的峰值内存。
     rendered.canvas.width = 0;
     rendered.canvas.height = 0;
+  }
+}
+
+/**
+ * 以轻量宽度渲染缩略图并编码为紧凑 JPEG。
+ * 渲染完成后立即把离屏 canvas 重置为 0×0，释放 GPU/位图内存；DOM 中只需挂载轻量 <img>。
+ */
+export async function renderThumbnailBlob(
+  page: PDFPageProxy,
+  options: ThumbnailRenderOptions = {},
+): Promise<RenderBlobResult> {
+  const targetWidth = Math.max(60, Math.min(320, Math.round(options.targetWidth ?? 160)));
+  const rotation = options.rotation ?? 0;
+  const base = page.getViewport({ scale: 1, rotation: combinedRotation(page, rotation) });
+  const scale = targetWidth / Math.max(1, base.width);
+  const canvas = document.createElement('canvas');
+  try {
+    const rendered = await renderPageToCanvas(page, {
+      scale,
+      rotation,
+      pixelRatio: 1,
+      canvas,
+      signal: options.signal,
+      background: options.background || '#ffffff',
+    });
+    const blob = await canvasToBlob(canvas, 'image/jpeg', options.quality ?? 0.68);
+    return {
+      blob,
+      width: rendered.width,
+      height: rendered.height,
+      pixelWidth: rendered.pixelWidth,
+      pixelHeight: rendered.pixelHeight,
+    };
+  } finally {
+    // 立即重置离屏 canvas 尺寸为 0×0，释放 GPU 纹理与位图内存。
+    canvas.width = 0;
+    canvas.height = 0;
   }
 }
 

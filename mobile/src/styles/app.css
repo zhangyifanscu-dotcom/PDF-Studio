@@ -2383,6 +2383,22 @@ code,
 
 /* 缩略图、目录与搜索面板 */
 
+.thumbnail-browser { display: flex; flex-direction: column; gap: 8px; }
+
+.thumb-lazy-hint {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 9px;
+  border-radius: 10px;
+  background: var(--primary-soft);
+  color: #4057c8;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.thumb-lazy-hint svg { flex: none; }
+
 .thumbnail-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2423,13 +2439,42 @@ code,
   max-width: 100%;
 }
 
+.thumbnail-frame .thumb-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #fff;
+}
+
 .thumb-placeholder,
 .thumb-error {
+  width: 100%;
+  height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--muted);
   font-size: 10px;
+}
+
+.thumb-skeleton {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 7px;
+  background: linear-gradient(100deg, #dfe7f2 20%, #eef3fb 40%, #dfe7f2 60%);
+  background-size: 220% 100%;
+  animation: thumb-shimmer 1.35s ease-in-out infinite;
+}
+
+@keyframes thumb-shimmer {
+  0% { background-position: 120% 0; }
+  100% { background-position: -100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb-skeleton { animation: none; }
 }
 
 .thumbnail-number {
@@ -3368,6 +3413,21 @@ code,
 .ai-provider-copy { flex: 1; min-width: 0; }
 .ai-provider-copy b { display: block; font-size: 12.5px; line-height: 1.4; }
 .ai-provider-copy span { display: block; margin-top: 2px; overflow: hidden; color: var(--muted); font-size: 10.2px; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
+.ai-provider-actions { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.ai-provider-actions .btn { justify-content: center; min-height: 30px; padding: 4px 8px; font-size: 10.2px; gap: 4px; white-space: nowrap; }
+
+.ai-history-modal-list { display: flex; flex-direction: column; gap: 8px; }
+.ai-history-modal-item { display: flex; align-items: flex-start; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 15px; background: #f9fbff; }
+.ai-history-modal-item.is-current { border-color: #a9bcff; background: #f3f6ff; }
+.ai-history-modal-copy { flex: 1; min-width: 0; }
+.ai-history-modal-title { display: flex; align-items: center; gap: 5px; }
+.ai-history-modal-title b { min-width: 0; overflow: hidden; color: var(--ink); font-size: 12px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
+.ai-history-badge { flex: none; padding: 1px 6px; border-radius: 99px; background: #e3ebff; color: #4058df; font-size: 8.8px; font-weight: 700; }
+.ai-history-modal-copy small { display: block; margin-top: 2px; color: var(--muted); font-size: 9.6px; line-height: 1.5; }
+.ai-history-modal-copy p { margin: 4px 0 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--ink-soft); font-size: 10.4px; line-height: 1.6; word-break: break-word; }
+.ai-history-modal-actions { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.ai-history-modal-actions .btn { min-height: 28px; padding: 3px 7px; font-size: 9.8px; gap: 3px; white-space: nowrap; }
+.ai-history-modal-actions .ai-history-delete { color: var(--danger); }
 
 .ai-doc-status { display: flex; align-items: center; gap: 8px; padding: 8px 9px; border-radius: 15px; }
 .ai-doc-status-copy { flex: 1; min-width: 0; }
@@ -3621,6 +3681,36 @@ code,
 .markdown-view hr { margin: 11px 0; border: 0; border-top: 1px solid var(--line); }
 .markdown-view strong { color: var(--ink); font-weight: 750; }
 .markdown-placeholder { color: var(--muted); font-size: 11.5px; }
+.markdown-view .math-block {
+  display: block;
+  max-width: 100%;
+  margin: 8px 0;
+  padding: 2px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+  -webkit-overflow-scrolling: touch;
+}
+.markdown-view .math-block .katex-display { margin: 0; }
+.markdown-view .math-block-inline { display: block; }
+.markdown-view .math-inline {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+  -webkit-overflow-scrolling: touch;
+}
+.markdown-view .math-inline .katex { font-size: 1.04em; }
+.markdown-view .math-block .katex { font-size: 1.05em; }
+.markdown-view .katex { white-space: nowrap; }
+.markdown-view .math-fallback {
+  font-family: var(--font-mono);
+  font-size: 0.94em;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--ink-soft);
+}
 
 .citation-link {
   display: inline-flex;

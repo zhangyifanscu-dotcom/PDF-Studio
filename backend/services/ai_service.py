@@ -18,6 +18,8 @@ import queue
 import re
 import threading
 import time
+import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterator, Sequence
 from urllib.parse import urlparse
@@ -26,7 +28,7 @@ import httpx
 import pymupdf as fitz
 
 from .. import config
-from ..errors import PDFStudioError
+from ..errors import NotFoundError, PDFStudioError
 from ..models import now_iso
 from .ocr_service import detect_pdf_text_profile, ocr_service
 from .pdf_utils import format_page_range, parse_page_range
@@ -95,6 +97,11 @@ PRESETS: dict[str, dict[str, Any]] = {
 }
 
 _SETTINGS_LOCK = threading.RLock()
+_AI_SESSIONS_LOCK = threading.RLock()
+_AI_SESSION_KEY_RE = re.compile(r"^[\w.:-]{1,128}$")
+_AI_SUMMARY_MAX_CHARS = 500_000
+_AI_CHAT_MESSAGE_MAX_CHARS = 100_000
+_AI_CHAT_MAX_MESSAGES = 500
 
 _CJK_STOP_TERMS = {
     "什么",
@@ -400,6 +407,287 @@ def update_settings(payload: dict[str, Any]) -> dict[str, Any]:
             merged["api_key"] = current["api_key"]
         _write_unlocked(merged)
     return get_public_settings()
+
+
+# ---------------------------------------------------------------------------
+# AI 历史会话（本机 data/ai_sessions.json 持久化）
+# ---------------------------------------------------------------------------
+
+
+def _validate_session_key(session_key: Any) -> str:
+    key = str(session_key or "").strip()
+    if not key or len(key) > 128 or not _AI_SESSION_KEY_RE.fullmatch(key):
+        raise PDFStudioError(
+            "历史会话标识格式不正确（仅支持字母、数字、下划线、点、冒号与连字符，最长 128 字符）",
+            code="invalid_ai_session",
+            status_code=422,
+        )
+    return key
+
+
+def _clean_text(value: Any, limit: int) -> str:
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        value = str(value)
+    return value[:limit]
+
+
+def _normalize_summary_payload(raw: Any) -> dict[str, Any] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        return None
+    mode = _clean_text(raw.get("mode") or "summary", 40).strip().lower() or "summary"
+    mode_label = _clean_text(
+        raw.get("mode_label") if raw.get("mode_label") is not None else raw.get("modeLabel"),
+        80,
+    ).strip()
+    if not mode_label:
+        mode_label = str(SUMMARY_MODES.get(mode, {}).get("label") or mode)
+    page_range = _clean_text(
+        raw.get("page_range") if raw.get("page_range") is not None else raw.get("pageRange"),
+        200,
+    ).strip()
+    content = _clean_text(raw.get("content"), _AI_SUMMARY_MAX_CHARS)
+    meta_raw = raw.get("meta")
+    meta: dict[str, Any] | None = None
+    if isinstance(meta_raw, dict):
+        try:
+            # 只保留可 JSON 序列化的内容，避免损坏的数据导致整份会话文件无法写入。
+            meta = json.loads(json.dumps(meta_raw, ensure_ascii=False))
+        except (TypeError, ValueError):
+            meta = None
+    updated_at = _clean_text(
+        raw.get("updated_at") if raw.get("updated_at") is not None else raw.get("updatedAt"),
+        80,
+    ).strip() or now_iso()
+    return {
+        "mode": mode,
+        "mode_label": mode_label,
+        "page_range": page_range,
+        "content": content,
+        "meta": meta,
+        "updated_at": updated_at,
+    }
+
+
+def _normalize_chat_messages(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    cleaned: list[dict[str, Any]] = []
+    for item in raw[:_AI_CHAT_MAX_MESSAGES]:
+        if not isinstance(item, dict):
+            continue
+        role = str(item.get("role") or "").strip().lower()
+        if role not in {"user", "assistant"}:
+            continue
+        content = _clean_text(item.get("content"), _AI_CHAT_MESSAGE_MAX_CHARS)
+        if not content.strip():
+            continue
+        message: dict[str, Any] = {"role": role, "content": content}
+        created_at = _clean_text(item.get("created_at"), 80).strip()
+        if created_at:
+            message["created_at"] = created_at
+        cleaned.append(message)
+    return cleaned
+
+
+def _normalize_session_record(raw: Any, fallback_key: str = "") -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    key = str(raw.get("session_key") or fallback_key or "").strip()
+    if not key or len(key) > 128 or not _AI_SESSION_KEY_RE.fullmatch(key):
+        return None
+    try:
+        page_count = max(0, int(raw.get("page_count") or 0))
+    except (TypeError, ValueError):
+        page_count = 0
+    summary = _normalize_summary_payload(raw.get("summary"))
+    updated_at = _clean_text(raw.get("updated_at"), 80).strip()
+    if not updated_at:
+        updated_at = summary["updated_at"] if summary else now_iso()
+    doc_name = _clean_text(
+        raw.get("doc_name") if raw.get("doc_name") is not None else raw.get("docName"),
+        260,
+    ).strip() or "未命名.pdf"
+    return {
+        "session_key": key,
+        "doc_name": doc_name,
+        "page_count": page_count,
+        "updated_at": updated_at,
+        "summary": summary,
+        "chat_messages": _normalize_chat_messages(raw.get("chat_messages")),
+    }
+
+
+def _session_timestamp(record: dict[str, Any]) -> float:
+    raw = str(record.get("updated_at") or "").strip()
+    if not raw:
+        return 0.0
+    try:
+        return datetime.fromisoformat(raw.replace("Z", "+00:00")).timestamp()
+    except (ValueError, TypeError, OverflowError):
+        return 0.0
+
+
+def _load_sessions_unlocked() -> dict[str, dict[str, Any]]:
+    path = config.AI_SESSIONS_FILE
+    try:
+        with path.open("r", encoding="utf-8") as fh:
+            payload = json.load(fh)
+    except (OSError, ValueError):
+        return {}
+    raw_sessions: Any = []
+    if isinstance(payload, dict):
+        raw_sessions = payload.get("sessions", payload)
+    elif isinstance(payload, list):
+        raw_sessions = payload
+    if isinstance(raw_sessions, dict):
+        candidates = [
+            _normalize_session_record(value, fallback_key=str(key))
+            for key, value in raw_sessions.items()
+        ]
+    elif isinstance(raw_sessions, list):
+        candidates = [_normalize_session_record(value) for value in raw_sessions]
+    else:
+        candidates = []
+    sessions: dict[str, dict[str, Any]] = {}
+    for record in candidates:
+        if record is not None:
+            sessions[record["session_key"]] = record
+    return sessions
+
+
+def _write_sessions_unlocked(sessions: dict[str, dict[str, Any]]) -> None:
+    path = config.AI_SESSIONS_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    payload = {
+        "version": 1,
+        "sessions": {key: sessions[key] for key in sorted(sessions, key=lambda item: _session_timestamp(sessions[item]))},
+    }
+    try:
+        with tmp.open("w", encoding="utf-8") as fh:
+            json.dump(payload, fh, ensure_ascii=False, indent=2)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+    except OSError as exc:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise PDFStudioError(f"无法保存 AI 历史会话：{exc}", code="ai_sessions_write_failed", status_code=500) from exc
+
+
+def _session_list_item(record: dict[str, Any]) -> dict[str, Any]:
+    summary = record.get("summary")
+    chat_messages = record.get("chat_messages") or []
+    preview = ""
+    if summary and summary.get("content"):
+        preview = str(summary["content"]).strip()[:160]
+    elif chat_messages:
+        preview = str(chat_messages[-1].get("content") or "").strip()[:160]
+    return {
+        "session_key": record["session_key"],
+        "doc_name": record["doc_name"],
+        "page_count": record["page_count"],
+        "updated_at": record["updated_at"],
+        "summary": summary,
+        "has_summary": bool(summary and str(summary.get("content") or "").strip()),
+        "summary_mode": summary.get("mode") if summary else None,
+        "summary_mode_label": summary.get("mode_label") if summary else None,
+        "summary_chars": len(str(summary.get("content") or "")) if summary else 0,
+        "chat_count": len(chat_messages),
+        "preview": preview,
+    }
+
+
+def list_ai_sessions() -> list[dict[str, Any]]:
+    """列出历史会话摘要，按 updated_at 倒序。"""
+
+    with _AI_SESSIONS_LOCK:
+        sessions = _load_sessions_unlocked()
+    ordered = sorted(
+        sessions.values(),
+        key=lambda record: (_session_timestamp(record), str(record.get("updated_at") or "")),
+        reverse=True,
+    )
+    return [_session_list_item(record) for record in ordered]
+
+
+def get_ai_session(session_key: str) -> dict[str, Any]:
+    key = _validate_session_key(session_key)
+    with _AI_SESSIONS_LOCK:
+        sessions = _load_sessions_unlocked()
+        record = sessions.get(key)
+    if record is None:
+        raise NotFoundError("未找到对应的 AI 历史会话", code="ai_session_not_found")
+    return record
+
+
+def save_ai_session(session_key: str, payload: dict[str, Any]) -> dict[str, Any]:
+    """保存或更新一个文档的总结与会话记录（线程安全原子写入，保留最近 N 个会话）。"""
+
+    key = _validate_session_key(session_key)
+    if not isinstance(payload, dict):
+        raise PDFStudioError("AI 历史会话内容格式不正确", code="invalid_ai_session")
+    with _AI_SESSIONS_LOCK:
+        sessions = _load_sessions_unlocked()
+        existing = sessions.get(key) or {
+            "session_key": key,
+            "doc_name": "未命名.pdf",
+            "page_count": 0,
+            "updated_at": now_iso(),
+            "summary": None,
+            "chat_messages": [],
+        }
+        record = dict(existing)
+        record["session_key"] = key
+        if "doc_name" in payload and payload.get("doc_name") is not None:
+            doc_name = _clean_text(payload.get("doc_name"), 260).strip()
+            if doc_name:
+                record["doc_name"] = doc_name
+        if "page_count" in payload and payload.get("page_count") is not None:
+            try:
+                record["page_count"] = max(0, int(payload.get("page_count")))
+            except (TypeError, ValueError) as exc:
+                raise PDFStudioError("page_count 必须为非负整数", code="invalid_ai_session") from exc
+        if "summary" in payload:
+            record["summary"] = _normalize_summary_payload(payload.get("summary"))
+        else:
+            record["summary"] = _normalize_summary_payload(existing.get("summary"))
+        if "chat_messages" in payload:
+            record["chat_messages"] = _normalize_chat_messages(payload.get("chat_messages"))
+        else:
+            record["chat_messages"] = _normalize_chat_messages(existing.get("chat_messages"))
+        updated_at = _clean_text(payload.get("updated_at"), 80).strip()
+        record["updated_at"] = updated_at or now_iso()
+        sessions[key] = record
+
+        limit = max(1, int(getattr(config, "MAX_AI_SESSIONS", 100)))
+        if len(sessions) > limit:
+            oldest_first = sorted(
+                (item for item in sessions.keys() if item != key),
+                key=lambda item: (_session_timestamp(sessions[item]), str(sessions[item].get("updated_at") or "")),
+            )
+            # 刚写入的会话始终保留；只淘汰其他最旧的会话。
+            while len(sessions) > limit and oldest_first:
+                sessions.pop(oldest_first.pop(0), None)
+        _write_sessions_unlocked(sessions)
+    return record
+
+
+def delete_ai_session(session_key: str) -> bool:
+    key = _validate_session_key(session_key)
+    with _AI_SESSIONS_LOCK:
+        sessions = _load_sessions_unlocked()
+        removed = sessions.pop(key, None)
+        if removed is None:
+            raise NotFoundError("未找到对应的 AI 历史会话", code="ai_session_not_found")
+        _write_sessions_unlocked(sessions)
+    return True
 
 
 def _is_local_url(base_url: str) -> bool:

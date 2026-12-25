@@ -63,6 +63,7 @@ class ReaderInfo(BaseModel):
     filename: str
     size_bytes: int
     page_count: int
+    fingerprint: str = ""
     pages: list[ReaderPageSize]
     width: float
     height: float

@@ -39,20 +39,20 @@ async function makeShapePdf(): Promise<Uint8Array> {
   return pdf.save();
 }
 
-test('版本号与桌面端 backend/config.py、package.json 对齐为 1.0.1', () => {
+test('版本号与桌面端 backend/config.py、package.json 对齐为 1.0.2', () => {
   const backend = readFileSync(here('../../../backend/config.py'), 'utf8');
   const versionMatch = /^APP_VERSION\s*=\s*["']([^"']+)["']/m.exec(backend);
   assert.ok(versionMatch, 'backend/config.py 中未找到 APP_VERSION');
   const packageJson = JSON.parse(readFileSync(here('../../package.json'), 'utf8')) as { version: string };
   const androidGradle = readFileSync(here('../../android/app/build.gradle'), 'utf8');
   const capacitorConfig = readFileSync(here('../../capacitor.config.ts'), 'utf8');
-  assert.equal(APP_VERSION, '1.0.1');
+  assert.equal(APP_VERSION, '1.0.2');
   assert.equal(versionMatch[1], APP_VERSION);
   assert.equal(packageJson.version, APP_VERSION);
   const lock = JSON.parse(readFileSync(here('../../package-lock.json'), 'utf8'));
   assert.equal(lock.version, APP_VERSION);
   assert.equal(lock.packages[''].version, APP_VERSION);
-  assert.match(androidGradle, /versionCode\s+2\b/);
+  assert.match(androidGradle, /versionCode\s+3\b/);
   assert.match(androidGradle, /applicationId "com\.yifanzhang\.pdfstudio"/);
   assert.match(androidGradle, new RegExp(`versionName "${APP_VERSION.replace(/\./g, '\\.')}"`));
   assert.match(capacitorConfig, /appId: 'com\.yifanzhang\.pdfstudio'/);

@@ -41,10 +41,18 @@ import {
 } from 'lucide-react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useApp } from '../state';
-import { combinedRotation, getDocumentOutline, renderPageToCanvas, type OutlineNode } from '../lib/pdfEngine';
+import { combinedRotation, getDocumentOutline, renderPageToCanvas, renderThumbnailBlob, type OutlineNode } from '../lib/pdfEngine';
 import { pickPdfAsLocalFile, setReaderImmersive } from '../lib/native';
 import { buildTextLayer } from '../lib/textLayer';
 import { searchTextPages, type SearchHit } from '../lib/search';
+import {
+  THUMBNAIL_JPEG_QUALITY,
+  THUMBNAIL_MAX_ENTRIES,
+  THUMBNAIL_ROOT_MARGIN,
+  THUMBNAIL_TARGET_WIDTH,
+  ThumbnailCache,
+  ThumbnailQueue,
+} from '../lib/thumbnailCache';
 import { clamp, errorMessage, formatBytes } from '../lib/utils';
 import { InlineNotice, Modal, ProgressBar, Segmented, Spinner } from '../components/ui';
 
@@ -97,96 +105,233 @@ function EmptyReader({ onPick, loading }: { onPick: () => void; loading: boolean
   );
 }
 
-function ThumbnailCard({
+interface ThumbState {
+  url?: string;
+  failed?: boolean;
+  loading?: boolean;
+}
+
+/**
+ * 大页数 PDF 的缩略图浏览器：
+ * * 只为所有页创建轻量占位卡片（页码 + 骨架动画），绝不一次性渲染全部缩略图；
+ * * 单个 IntersectionObserver + 240px 缓冲按需触发渲染，点击任意占位卡片立即跳页；
+ * * 单并发串行队列 + 离屏 canvas 0×0 即时释放 + JPEG ObjectURL 进 LRU 缓存（最多 36 张），
+ *   离开视口立即取消未完成任务，关闭面板/切换文档/卸载时清空并 revokeObjectURL。
+ */
+function ThumbnailBrowser({
   doc,
-  pageNumber,
-  active,
+  numPages,
+  activePage,
   rotation,
   onSelect,
 }: {
   doc: PDFDocumentProxy;
-  pageNumber: number;
-  active: boolean;
+  numPages: number;
+  activePage: number;
   rotation: number;
   onSelect: (page: number) => void;
 }) {
-  const hostRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [visible, setVisible] = useState(false);
-  const [error, setError] = useState(false);
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const cacheRef = useRef<ThumbnailCache | null>(null);
+  if (!cacheRef.current) cacheRef.current = new ThumbnailCache({ maxEntries: THUMBNAIL_MAX_ENTRIES });
+  const queueRef = useRef<ThumbnailQueue | null>(null);
+  if (!queueRef.current) queueRef.current = new ThumbnailQueue();
+  const versionRef = useRef(0);
+  const visibleRef = useRef<Set<number>>(new Set());
+  const activePageRef = useRef(activePage);
+  activePageRef.current = activePage;
+  const anchorRef = useRef(activePage);
+  const [thumbs, setThumbs] = useState<Record<number, ThumbState>>({});
 
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    if (typeof IntersectionObserver === 'undefined') {
-      setVisible(true);
+  const recomputeAnchor = () => {
+    const visible = [...visibleRef.current].sort((left, right) => left - right);
+    if (!visible.length) {
+      anchorRef.current = activePageRef.current;
       return;
     }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: '260px 0px' },
-    );
-    observer.observe(host);
-    return () => observer.disconnect();
-  }, []);
+    anchorRef.current = visible.includes(activePageRef.current)
+      ? activePageRef.current
+      : visible[Math.floor(visible.length / 2)];
+  };
 
   useEffect(() => {
-    if (!visible) return;
-    let cancelled = false;
-    const controller = new AbortController();
-    (async () => {
-      try {
-        const page = await doc.getPage(pageNumber);
-        if (cancelled) return;
-        const base = page.getViewport({ scale: 1, rotation: combinedRotation(page, rotation) });
-        const scale = 170 / Math.max(1, base.width);
-        let canvas = canvasRef.current;
-        if (!canvas) {
-          canvas = document.createElement('canvas');
-          canvas.className = 'thumb-canvas';
-          canvasRef.current = canvas;
-          hostRef.current?.replaceChildren(canvas);
-        }
-        await renderPageToCanvas(page, {
-          scale,
-          pixelRatio: 1.6,
-          rotation,
-          canvas,
-          signal: controller.signal,
-          background: '#ffffff',
-        });
-        if (cancelled) return;
-        canvas.style.width = '100%';
-        canvas.style.height = 'auto';
-        canvas.style.display = 'block';
-      } catch (caught) {
-        if (!cancelled && !(caught instanceof Error && caught.name === 'RenderingCancelledException')) setError(true);
+    const cache = cacheRef.current as ThumbnailCache;
+    const queue = queueRef.current as ThumbnailQueue;
+    const version = ++versionRef.current;
+    cache.clear();
+    queue.cancelAll();
+    visibleRef.current = new Set();
+    setThumbs({});
+    const grid = gridRef.current;
+    if (!grid) {
+      return () => {
+        queue.cancelAll();
+        cache.clear();
+      };
+    }
+
+    const requestPage = (pageNumber: number) => {
+      const key = `v${version}:r${rotation}:p${pageNumber}`;
+      const cached = cache.get(key);
+      if (cached) {
+        setThumbs((current) => (
+          current[pageNumber] && current[pageNumber].url === cached.url
+            ? current
+            : { ...current, [pageNumber]: { url: cached.url } }
+        ));
+        return;
       }
-    })();
-    return () => {
-      cancelled = true;
-      controller.abort();
+      if (queue.isPendingOrActive(key)) return;
+      setThumbs((current) => (
+        current[pageNumber] && current[pageNumber].loading
+          ? current
+          : { ...current, [pageNumber]: { loading: true } }
+      ));
+      queue.enqueue({
+        key,
+        page: pageNumber,
+        run: async (signal) => {
+          let objectUrl = '';
+          try {
+            const page = await doc.getPage(pageNumber);
+            let rendered;
+            try {
+              rendered = await renderThumbnailBlob(page, {
+                targetWidth: THUMBNAIL_TARGET_WIDTH,
+                rotation,
+                quality: THUMBNAIL_JPEG_QUALITY,
+                signal,
+              });
+            } finally {
+              try {
+                page.cleanup();
+              } catch {
+                // 页面代理可能已随文档切换释放。
+              }
+            }
+            if (signal.aborted || versionRef.current !== version) {
+              throw new DOMException('渲染已取消', 'AbortError');
+            }
+            objectUrl = URL.createObjectURL(rendered.blob);
+            cache.set({
+              key,
+              page: pageNumber,
+              url: objectUrl,
+              width: rendered.pixelWidth,
+              height: rendered.pixelHeight,
+            }, anchorRef.current);
+            if (versionRef.current === version && !signal.aborted) {
+              setThumbs((current) => ({ ...current, [pageNumber]: { url: objectUrl } }));
+            }
+            return objectUrl;
+          } catch (error) {
+            if (objectUrl) {
+              try {
+                URL.revokeObjectURL(objectUrl);
+              } catch {
+                // 忽略重复释放。
+              }
+            }
+            if (versionRef.current === version && !(error instanceof Error && error.name === 'AbortError')) {
+              setThumbs((current) => ({ ...current, [pageNumber]: { failed: true } }));
+            }
+            throw error;
+          }
+        },
+      }).catch(() => undefined);
     };
-  }, [doc, pageNumber, rotation, visible]);
+
+    const observer = typeof IntersectionObserver === 'undefined'
+      ? null
+      : new IntersectionObserver((entries) => {
+        const newlyVisible: number[] = [];
+        for (const entry of entries) {
+          const pageNumber = Number((entry.target as HTMLElement).dataset.thumbPage);
+          if (!Number.isFinite(pageNumber) || pageNumber < 1) continue;
+          if (entry.isIntersecting) {
+            const wasVisible = visibleRef.current.has(pageNumber);
+            visibleRef.current.add(pageNumber);
+            if (!wasVisible) newlyVisible.push(pageNumber);
+          } else {
+            visibleRef.current.delete(pageNumber);
+            // 快速滑动离开视口：立即取消该页尚未完成/排队的旧任务。
+            queue.cancel(`v${version}:r${rotation}:p${pageNumber}`);
+          }
+        }
+        recomputeAnchor();
+        const anchor = anchorRef.current;
+        newlyVisible.sort((left, right) => Math.abs(left - anchor) - Math.abs(right - anchor));
+        for (const pageNumber of newlyVisible) requestPage(pageNumber);
+      }, { root: null, rootMargin: THUMBNAIL_ROOT_MARGIN, threshold: 0.01 });
+
+    const elements = Array.from(grid.querySelectorAll<HTMLButtonElement>('[data-thumb-page]'));
+    if (observer) {
+      for (const element of elements) observer.observe(element);
+    } else {
+      // 极旧 WebView 缺少 IntersectionObserver 时只渲染当前页附近的小窗口，避免全量渲染。
+      const start = Math.max(1, activePageRef.current - 6);
+      const end = Math.min(numPages, activePageRef.current + 18);
+      for (let pageNumber = start; pageNumber <= end; pageNumber += 1) {
+        visibleRef.current.add(pageNumber);
+        requestPage(pageNumber);
+      }
+    }
+
+    return () => {
+      observer?.disconnect();
+      versionRef.current += 1;
+      queue.cancelAll();
+      cache.clear();
+      visibleRef.current = new Set();
+    };
+  }, [doc, numPages, rotation]);
+
+  useEffect(() => {
+    recomputeAnchor();
+  }, [activePage]);
 
   return (
-    <button
-      type="button"
-      className={`thumbnail-card ${active ? 'is-active' : ''}`}
-      onClick={() => onSelect(pageNumber)}
-      aria-label={`跳转到第 ${pageNumber} 页`}
-    >
-      <div className="thumbnail-frame" ref={hostRef}>
-        {!visible || (!canvasRef.current && !error) ? <span className="thumb-placeholder"><Spinner size={16} /></span> : null}
-        {error ? <span className="thumb-error">无法预览</span> : null}
+    <div className="thumbnail-browser">
+      <div className="thumb-lazy-hint">
+        <Grid2X2 size={14} />
+        <span>共 {numPages} 页 · 滑动按需加载缩略图，点击任意页面直接跳转</span>
       </div>
-      <span className="thumbnail-number">{pageNumber}</span>
-    </button>
+      <div className="thumbnail-grid" ref={gridRef}>
+        {Array.from({ length: numPages }, (_, index) => index + 1).map((pageNumber) => {
+          const state = thumbs[pageNumber];
+          return (
+            <button
+              key={pageNumber}
+              type="button"
+              className={`thumbnail-card ${pageNumber === activePage ? 'is-active' : ''}`}
+              data-thumb-page={pageNumber}
+              onClick={() => onSelect(pageNumber)}
+              aria-label={`跳转到第 ${pageNumber} 页`}
+            >
+              <div className="thumbnail-frame">
+                {state?.url ? (
+                  <img
+                    className="thumb-image"
+                    src={state.url}
+                    alt={`第 ${pageNumber} 页缩略图`}
+                    loading="lazy"
+                    decoding="async"
+                    draggable={false}
+                  />
+                ) : state?.failed ? (
+                  <span className="thumb-error">无法预览</span>
+                ) : (
+                  <span className="thumb-placeholder" aria-hidden="true">
+                    <span className="thumb-skeleton" />
+                  </span>
+                )}
+              </div>
+              <span className="thumbnail-number">{pageNumber}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -662,7 +807,7 @@ export default function ReaderPage() {
   const modalTitle = panel === 'thumbs' ? '页面缩略图' : panel === 'outline' ? '目录大纲' : '全文搜索';
   const modalSubtitle =
     panel === 'thumbs'
-      ? `共 ${numPages} 页 · 点击缩略图快速跳转`
+      ? `共 ${numPages} 页 · 滑动按需加载 · 点击任意页面直接跳转`
       : panel === 'outline'
         ? '点击章节跳转到对应页面'
         : '在本地文本层中搜索，命中关键词已在页面上黄色高亮';
@@ -856,21 +1001,16 @@ export default function ReaderPage() {
 
       <Modal open={panel !== null} title={modalTitle} subtitle={panel ? modalSubtitle : undefined} onClose={() => setPanel(null)} size="lg">
         {panel === 'thumbs' ? (
-          <div className="thumbnail-grid">
-            {Array.from({ length: numPages }, (_, index) => index + 1).map((pageNumber) => (
-              <ThumbnailCard
-                key={`${pdfDoc.fingerprints?.[0] || 'doc'}-${pageNumber}`}
-                doc={pdfDoc}
-                pageNumber={pageNumber}
-                active={pageNumber === readerPage}
-                rotation={rotation}
-                onSelect={(page) => {
-                  goToPage(page);
-                  setPanel(null);
-                }}
-              />
-            ))}
-          </div>
+          <ThumbnailBrowser
+            doc={pdfDoc}
+            numPages={numPages}
+            activePage={readerPage}
+            rotation={rotation}
+            onSelect={(page) => {
+              goToPage(page);
+              setPanel(null);
+            }}
+          />
         ) : null}
 
         {panel === 'outline' ? (
