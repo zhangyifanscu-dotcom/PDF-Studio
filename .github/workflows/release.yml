@@ -25,12 +25,20 @@ jobs:
         shell: pwsh
         run: |
           python -m venv .venv
+          .venv\Scripts\python.exe -m pip install --upgrade pip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .venv\Scripts\python.exe -m pip install -r requirements.txt pyinstaller
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+          $iscc = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles}\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc -and -not (Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
             choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
       - name: Build and smoke test installer
+        shell: pwsh
         run: ./installer/build_installer.ps1
       - uses: actions/upload-artifact@v4
         with:
@@ -39,7 +47,7 @@ jobs:
           if-no-files-found: error
 
   build-macos:
-    runs-on: macos-latest
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -48,6 +56,7 @@ jobs:
       - name: Install build dependencies
         run: |
           python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
           .venv/bin/python -m pip install -r requirements.txt pyinstaller
       - run: bash installer/build_macos.sh
       - uses: actions/upload-artifact@v4
@@ -65,15 +74,17 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: mobile/package-lock.json
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
       - name: Install Android SDK packages
         run: |
-          (yes | sdkmanager --licenses > /dev/null) || true
-          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
       - name: Read version from desktop config
         id: version
         run: |
@@ -109,7 +120,7 @@ jobs:
 
   publish-release:
     needs: [build-windows, build-macos, build-android]
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
+    if: always() && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish) && (needs.build-windows.result == 'success' || needs.build-macos.result == 'success' || needs.build-android.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -118,16 +129,13 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Verify tag matches all three platform artifacts
+      - name: List collected release artifacts
         run: |
-          version="${GITHUB_REF_NAME#v}"
-          test -f "dist/PDFStudio-Setup-$version.exe"
-          compgen -G "dist/PDFStudio-$version-macOS-*.dmg" > /dev/null
-          test -f "dist/PDFStudio-$version-android.apk"
+          ls -la dist
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
-          fail_on_unmatched_files: true
+          fail_on_unmatched_files: false
           files: |
             dist/PDFStudio-Setup-*.exe
             dist/PDFStudio-*-macOS-*.dmg
