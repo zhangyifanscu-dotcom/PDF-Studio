@@ -1626,6 +1626,7 @@
     }
     const dir = current.dir;
     const formData = new FormData();
+    formData.append('output_name', byId('wordOutputName').value);
     formData.append('file', current.file, current.file.name);
     let endpoint = '/api/convert/word-to-pdf';
     let busyTitle = '正在将 Word 转换为 PDF';
@@ -1789,6 +1790,7 @@
     }
     const dir = current.dir;
     const formData = new FormData();
+    formData.append('output_name', byId('pptOutputName').value);
     formData.append('file', current.file, current.file.name);
     let endpoint = '/api/convert/ppt-to-pdf';
     let busyTitle = '正在将 PPT 转换为 PDF';
@@ -2016,6 +2018,7 @@
     }
     const mode = state.images.mode;
     const formData = new FormData();
+    formData.append('output_name', byId('imagesOutputName').value);
     items.forEach((item) => formData.append('files', item.file, item.file.name));
     formData.append('page_mode', mode);
     let marginValue = 0;
@@ -2334,6 +2337,7 @@
     sepInput.value = separatorColor;
 
     const formData = new FormData();
+    formData.append('output_name', byId('longOutputName').value);
     formData.append('file', file, file.name);
     formData.append('dpi', String(dpi));
     formData.append('page_range', byId('longPageRange').value.trim());
@@ -3279,7 +3283,7 @@
       const result = await api('/api/ai/export', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ format, title, content: text, kind }),
+        body: JSON.stringify({ format, title, content: text, kind, output_name: byId(kind === 'chat' ? 'aiChatOutputName' : 'aiSummaryOutputName').value }),
       });
       rememberFile(result);
       showResultModal(result);
@@ -3790,7 +3794,7 @@
       const result = await api('/api/ocr/export', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ job_id: job.job_id, format }),
+        body: JSON.stringify({ job_id: job.job_id, format, output_name: byId(modal ? 'aiOcrOutputName' : 'ocrOutputName').value }),
       });
       rememberFile(result);
       if (modal) {
@@ -3816,7 +3820,7 @@
       const result = await api('/api/ocr/searchable-pdf', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ job_id: jobId }),
+        body: JSON.stringify({ job_id: jobId, output_name: byId(modal ? 'aiOcrOutputName' : 'ocrOutputName').value }),
       });
       rememberFile(result);
       if (modal) {

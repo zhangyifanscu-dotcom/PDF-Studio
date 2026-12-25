@@ -249,13 +249,13 @@ def _finish_output(
 
 
 @app.post("/api/convert/word-to-pdf")
-async def word_to_pdf(file: UploadFile = File(...)) -> dict[str, Any]:
+async def word_to_pdf(file: UploadFile = File(...), output_name: str = Form("")) -> dict[str, Any]:
     original = file.filename or "document"
     _require_suffix(original, config.WORD_EXTENSIONS, "Word 转 PDF")
     source, original = await storage.save_upload(file, config.UPLOAD_DIR)
     try:
         stem = storage.safe_stem(original)
-        file_id, output = _new_output(f"{stem}.pdf")
+        file_id, output = _new_output(storage.resolve_output_filename(output_name, stem, ".pdf"))
         result = await run_in_threadpool(office_service.convert_word_to_pdf, source, output)
         if not output.exists():
             raise PDFStudioError("转换完成但未找到输出文件", code="output_missing", status_code=500)
@@ -271,13 +271,13 @@ async def word_to_pdf(file: UploadFile = File(...)) -> dict[str, Any]:
 
 
 @app.post("/api/convert/ppt-to-pdf")
-async def ppt_to_pdf(file: UploadFile = File(...)) -> dict[str, Any]:
+async def ppt_to_pdf(file: UploadFile = File(...), output_name: str = Form("")) -> dict[str, Any]:
     original = file.filename or "presentation"
     _require_suffix(original, config.PPT_EXTENSIONS, "PPT 转 PDF")
     source, original = await storage.save_upload(file, config.UPLOAD_DIR)
     try:
         stem = storage.safe_stem(original)
-        file_id, output = _new_output(f"{stem}.pdf")
+        file_id, output = _new_output(storage.resolve_output_filename(output_name, stem, ".pdf"))
         result = await run_in_threadpool(office_service.convert_ppt_to_pdf, source, output)
         if not output.exists():
             raise PDFStudioError("转换完成但未找到输出文件", code="output_missing", status_code=500)
@@ -297,11 +297,12 @@ async def pdf_to_word(
     file: UploadFile | None = File(None),
     doc_id: str | None = Form(None),
     page_range: str | None = Form(None),
+    output_name: str = Form(""),
 ) -> dict[str, Any]:
     source, original, cleanup = await _new_pdf_source(file, doc_id)
     try:
         stem = storage.safe_stem(original)
-        file_id, output = _new_output(f"{stem}.docx")
+        file_id, output = _new_output(storage.resolve_output_filename(output_name, stem, ".docx"))
         result = await run_in_threadpool(office_service.pdf_to_word, source, output, page_range=page_range)
         return _finish_output(
             output,
@@ -320,6 +321,7 @@ async def pdf_to_ppt(
     file: UploadFile | None = File(None),
     doc_id: str | None = Form(None),
     page_range: str | None = Form(None),
+    output_name: str = Form(""),
     mode: str = Form("visual"),
     dpi: int = Form(150),
 ) -> dict[str, Any]:
@@ -329,7 +331,7 @@ async def pdf_to_ppt(
     source, original, cleanup = await _new_pdf_source(file, doc_id)
     try:
         stem = storage.safe_stem(original)
-        file_id, output = _new_output(f"{stem}.pptx")
+        file_id, output = _new_output(storage.resolve_output_filename(output_name, stem, ".pptx"))
         result = await run_in_threadpool(
             office_service.pdf_to_pptx,
             source,
@@ -362,6 +364,7 @@ async def images_to_pdf(
     orientation: str = Form("portrait"),
     margin: float = Form(0),
     margin_unit: str = Form("mm"),
+    output_name: str = Form(""),
 ) -> dict[str, Any]:
     if not files:
         raise PDFStudioError("请至少选择一张图片", code="no_images")
@@ -384,8 +387,9 @@ async def images_to_pdf(
             path, _ = await storage.save_upload(upload, batch_dir)
             saved.append(path)
         stem = storage.safe_stem(names[0])
-        display_name = f"{stem}.pdf" if len(saved) == 1 else f"{stem}_等{len(saved)}张图片.pdf"
-        file_id, output = _new_output(display_name)
+        if len(saved) > 1:
+            stem += f"_等{len(saved)}张图片"
+        file_id, output = _new_output(storage.resolve_output_filename(output_name, stem, ".pdf"))
         result = await run_in_threadpool(
             image_service.images_to_pdf,
             saved,
@@ -420,6 +424,7 @@ async def pdf_to_long_image(
     doc_id: str | None = Form(None),
     dpi: int = Form(config.DEFAULT_LONG_IMAGE_DPI),
     page_range: str | None = Form(None),
+    output_name: str = Form(""),
     mode: str = Form("long"),
     page_gap: int = Form(16),
     background: str = Form("#FFFFFF"),
@@ -448,6 +453,13 @@ async def pdf_to_long_image(
         output_path = Path(result["path"])
         if not output_path.exists():
             raise PDFStudioError("转换完成但未找到输出文件", code="output_missing", status_code=500)
+        # 超长保护可能将 JPG 改为分段 ZIP，待渲染结束再确定后缀。
+        if output_name:
+            fallback = Path(storage.display_name_for(output_path)).stem
+            name = storage.resolve_output_filename(output_name, fallback, output_path.suffix)
+            target = storage.output_path_for(file_id, name)
+            if target.name != output_path.name:
+                output_path = output_path.rename(target)
         extras = {key: value for key, value in result.items() if key != "path"}
         return _finish_output(
             output_path,
@@ -681,11 +693,13 @@ async def _prepare_ocr_source(
 
 
 class OCRExportRequest(BaseModel):
+    output_name: str = ""
     job_id: str = Field(min_length=1, max_length=80)
     format: Literal["txt", "md", "docx"] = "txt"
 
 
 class OCRSearchablePdfRequest(BaseModel):
+    output_name: str = ""
     job_id: str = Field(min_length=1, max_length=80)
 
 
@@ -734,7 +748,7 @@ async def ocr_recognize_stream(
 async def ocr_export(payload: OCRExportRequest) -> dict[str, Any]:
     job = ocr_service.ocr_service.get_job(payload.job_id)
     stem = storage.safe_stem(job.source_label, "ocr")
-    file_id, output = _new_output(f"{stem}_OCR.{payload.format}")
+    file_id, output = _new_output(storage.resolve_output_filename(payload.output_name, f"{stem}_OCR", payload.format))
     result = await run_in_threadpool(ocr_service.ocr_service.export_job, job, payload.format, output)
     return _finish_output(
         output,
@@ -755,7 +769,7 @@ async def ocr_export(payload: OCRExportRequest) -> dict[str, Any]:
 async def ocr_searchable_pdf(payload: OCRSearchablePdfRequest) -> dict[str, Any]:
     job = ocr_service.ocr_service.get_job(payload.job_id)
     stem = storage.safe_stem(job.source_label, "ocr")
-    file_id, output = _new_output(f"{stem}_可搜索双层.pdf")
+    file_id, output = _new_output(storage.resolve_output_filename(payload.output_name, f"{stem}_可搜索双层", ".pdf"))
     result = await run_in_threadpool(ocr_service.ocr_service.build_searchable_pdf, job, output)
     return _finish_output(
         output,
@@ -798,6 +812,7 @@ class AITestRequest(BaseModel):
 
 
 class AIExportRequest(BaseModel):
+    output_name: str = ""
     format: Literal["md", "docx"]
     title: str = Field(min_length=1, max_length=160)
     content: str = Field(min_length=1)
@@ -969,7 +984,7 @@ async def ai_export(payload: AIExportRequest) -> dict[str, Any]:
     if not title or not content:
         raise PDFStudioError("导出标题与内容不能为空", code="empty_ai_export")
     stem = storage.safe_stem(title, "ai_export")
-    file_id, output = _new_output(f"{stem}.{payload.format}")
+    file_id, output = _new_output(storage.resolve_output_filename(payload.output_name, stem, payload.format))
     result = await run_in_threadpool(ai_service.export_ai_content, payload.format, title, content, output)
     return _finish_output(
         output,

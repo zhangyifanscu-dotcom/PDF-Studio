@@ -211,7 +211,7 @@ PDF Studio 是一款面向 Windows 和 macOS 的本地离线桌面应用：内�
 
 ## Android 移动版（`mobile/`）
 
-`mobile/` 是基于 **Capacitor 7 + Vite + React + TypeScript** 的独立 Android 工程（包名 `com.yifanzhang.pdfstudio`，应用名 `PDF Studio`，版本 `1.0.0`），与桌面 Python 代码完全隔离：
+`mobile/` 是基于 **Capacitor 7 + Vite + React + TypeScript** 的独立 Android 工程（包名 `com.yifanzhang.pdfstudio`，应用名 `PDF Studio`，版本 `1.0.1`），与桌面 Python 代码完全隔离：
 
 - **100% 离线核心**：`pdfjs-dist` 阅读器（本地 Worker、中文 CMap 与标准字体）、图片合 PDF（`pdf-lib` + Canvas）、PDF 转长图（含 Canvas 高度/面积保护）、PDF → Word（`docx`，文字段落 + 页面快照）、PDF → PPT（`pptxgenjs`，高保真图片 / 文本模式）、文字提取与 Google ML Kit 中文离线 OCR（原生 Capacitor 插件）。
 - **可选联网能力**：与桌面端一致的 OpenAI 兼容 AI 总结 / 多轮问答（4 套模板、长文 Map-Reduce、流式输出、可点击 `[第N页]` 引用），以及关于页的 GitHub Release 自动更新（403/429 限流时公开网页回退，优先 `.apk` 资产）。
@@ -622,7 +622,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File installer\test_installer.ps1
 
 ```powershell
 # 静默安装到自定义目录（当前用户；显式指定快捷方式任务，不自动启动）
-.\dist\PDFStudio-Setup-1.0.0.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER `
+.\dist\PDFStudio-Setup-1.0.1.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER `
   /DIR="D:\Apps\PDF Studio" /TASKS="desktopicon,startmenuicon" /LOG="D:\install.log"
 
 # 静默卸载并删除本地用户数据；不传 /DELETEDATA 时静默卸载默认保留数据
@@ -642,7 +642,7 @@ Windows 依次选择 EXE、MSI、ZIP。macOS 优先选择当前架构的 DMG，�
 
 ### 卸载说明
 
-1. 打开 Windows「设置 → 应用 → 已安装的应用」（或「控制面板 → 卸载程序」），找到 **PDF Studio 1.0.0** → 卸载；
+1. 打开 Windows「设置 → 应用 → 已安装的应用」（或「控制面板 → 卸载程序」），找到 **PDF Studio 1.0.1** → 卸载；
 2. 或使用开始菜单 `PDF Studio → 卸载 PDF Studio`；或直接运行 `{安装目录}\unins000.exe`；
 3. 按提示确认卸载；完成后如存在本地用户数据，会询问是否一并删除（默认保留）。选择删除后，`{app}\data` 与 `%LOCALAPPDATA%\PDF Studio\data` 都会被清理；
 4. 程序文件、开始菜单 / 桌面快捷方式、卸载注册表项由 Inno Setup 自动移除。

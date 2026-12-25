@@ -1,20 +1,20 @@
+import { ExportNameField } from '../components/ExportNameField';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   BookOpen,
   CheckCircle2,
-  Download,
   FilePlus2,
   FileText,
   ImagePlus,
   Images,
-  Share2,
   Trash2,
   X,
 } from 'lucide-react';
 import { useApp } from '../state';
-import { pickLocalFiles, saveToDevice, shareBytes } from '../lib/native';
+import { ArtifactButtons } from '../components/ArtifactButtons';
+import { pickLocalFiles } from '../lib/native';
 import {
   IMAGE_INPUT_ACCEPT,
   composeImagePdf,
@@ -23,7 +23,7 @@ import {
   prepareImageFiles,
   type ImagePageMode,
 } from '../lib/imagePdf';
-import { formatBytes, mimeForName, safeFileName } from '../lib/utils';
+import { formatBytes, resolveExportFilename, stripExtension } from '../lib/utils';
 import { safeAddHistory } from '../lib/storage';
 import { InlineNotice, Segmented } from '../components/ui';
 
@@ -59,6 +59,7 @@ function makeId(): string {
 
 export default function ImagesToPdfPage() {
   const app = useApp();
+  const [outputName, setOutputName] = useState('');
   const [items, setItems] = useState<ImageItem[]>([]);
   const [mode, setMode] = useState<ImagePageMode>('a4-portrait');
   const [marginMm, setMarginMm] = useState(10);
@@ -144,7 +145,7 @@ export default function ImagesToPdfPage() {
         { mode, marginMm: cleanMargin, title: items[0]?.file.name || 'PDF Studio 图片合集' },
         (done, total) => app.updateBusy(`正在排版并写入第 ${done}/${total} 张图片`),
       );
-      const name = safeFileName(imagePdfOutputName(items[0]?.file.name || 'images'), 'images.pdf');
+      const name = resolveExportFilename(outputName, stripExtension(imagePdfOutputName(items[0]?.file.name || 'images')), 'pdf');
       setResult({ name, bytes });
       app.toast(`已生成 ${name}`, 'success', 2800);
       safeAddHistory({
@@ -162,30 +163,6 @@ export default function ImagesToPdfPage() {
       app.toast(error instanceof Error ? error.message : '图片合成 PDF 失败', 'error', 5200);
     } finally {
       app.hideBusy();
-    }
-  };
-
-  const saveResult = async () => {
-    if (!result) return;
-    app.showBusy('正在保存到手机…', '写入 Download/PDFStudio/');
-    try {
-      const saved = await saveToDevice(result.name, result.bytes, 'application/pdf');
-      app.toast(`已保存到 ${saved.locationLabel}`, 'success', 3600);
-    } catch (error) {
-      app.toast(error instanceof Error ? error.message : '保存失败', 'error', 4200);
-    } finally {
-      app.hideBusy();
-    }
-  };
-
-  const shareResult = async () => {
-    if (!result) return;
-    try {
-      await shareBytes(result.name, result.bytes, 'application/pdf');
-    } catch (error) {
-      if (!(error instanceof DOMException && error.name === 'AbortError')) {
-        app.toast(error instanceof Error ? error.message : '调起系统分享失败', 'error', 4000);
-      }
     }
   };
 
@@ -254,6 +231,7 @@ export default function ImagesToPdfPage() {
               </div>
             </div>
             <p className="option-note">“原图尺寸”按 96 dpi 将像素换算为 PDF 点；A4 模式会等比缩放并居中，不裁切图片。</p>
+            <ExportNameField value={outputName} onChange={setOutputName} />
             <button type="button" className="btn btn-primary btn-block" onClick={generate}>
               <FileText size={19} />生成 PDF（{items.length} 页 · {PAGE_MODE_LABELS[mode]}）
             </button>
@@ -276,8 +254,7 @@ export default function ImagesToPdfPage() {
               const opened = await app.openPdf({ name: result.name, bytes: result.bytes }, { goReader: true });
               if (opened) app.toast('已在阅读器中打开', 'success', 2200);
             }}><BookOpen size={18} />在阅读器打开</button>
-            <button type="button" className="btn btn-soft" onClick={saveResult}><Download size={18} />保存到手机</button>
-            <button type="button" className="btn btn-soft" onClick={shareResult}><Share2 size={18} />系统分享</button>
+            <ArtifactButtons name={result.name} bytes={result.bytes} mime="application/pdf" />
           </div>
           <p className="result-tip">保存位置：手机 <b>Download/PDFStudio/</b>，也可直接分享给其他 App。</p>
         </section>

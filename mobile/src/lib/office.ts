@@ -405,6 +405,7 @@ export async function convertOfficeViaLan(options: {
   baseUrl: string;
   file: File;
   target: LanOfficeTarget;
+  outputName?: string;
   fetcher?: typeof fetch;
   signal?: AbortSignal;
 }): Promise<{ bytes: Uint8Array; name: string }> {
@@ -412,6 +413,7 @@ export async function convertOfficeViaLan(options: {
   const doFetch = options.fetcher || fetch;
   const form = new FormData();
   form.append('file', options.file, options.file.name);
+  if (options.outputName) form.append('output_name', options.outputName);
   let response: Response;
   try {
     response = await doFetch(`${base}/api/convert/${options.target}`, { method: 'POST', body: form, signal: options.signal });

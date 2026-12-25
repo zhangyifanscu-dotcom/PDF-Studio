@@ -1,9 +1,10 @@
+import { ExportNameField } from './ExportNameField';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ChevronDown, FileUp, FolderOpen, Laptop, LockKeyhole, RefreshCw, Wifi } from 'lucide-react';
 import { useApp } from '../state';
 import { pickLocalFiles } from '../lib/native';
 import { convertOfficeViaLan, type LanOfficeTarget } from '../lib/office';
-import { errorMessage, extensionOf, formatBytes, safeFileName } from '../lib/utils';
+import { errorMessage, extensionOf, formatBytes, resolveExportFilename, stripExtension } from '../lib/utils';
 import { loadLanUrl, safeAddHistory, saveLanUrl } from '../lib/storage';
 import { Spinner } from './ui';
 
@@ -44,6 +45,7 @@ export function LanOfficePanel({
   summaryHint?: ReactNode;
 }) {
   const app = useApp();
+  const [outputName, setOutputName] = useState('');
   const config = CONFIG[kind];
   const [lanUrl, setLanUrl] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -86,8 +88,8 @@ export function LanOfficePanel({
     app.showBusy(`正在转发 ${config.label} → PDF…`, '把文件发送给你填写的局域网电脑端 PDF Studio');
     try {
       const savedUrl = lanUrl.trim();
-      const result = await convertOfficeViaLan({ baseUrl: savedUrl, file: selectedFile, target: config.target });
-      const name = safeFileName(result.name.endsWith('.pdf') ? result.name : `${result.name}.pdf`, 'converted.pdf');
+      const result = await convertOfficeViaLan({ baseUrl: savedUrl, file: selectedFile, target: config.target, outputName });
+      const name = resolveExportFilename(outputName, stripExtension(result.name), 'pdf');
       saveLanUrl(savedUrl).catch(() => undefined);
       onResult({ name, bytes: result.bytes, sourceName: selectedFile.name });
       app.toast('电脑端已完成转换，PDF 已取回手机', 'success', 3200);
@@ -163,6 +165,7 @@ export function LanOfficePanel({
           ) : null}
         </div>
 
+        <ExportNameField value={outputName} onChange={setOutputName} />
         <button type="button" className="btn btn-primary btn-block" onClick={forward} disabled={!selectedFile || !lanUrl.trim()}>
           {kind === 'ppt' ? <RefreshCw size={18} /> : <RefreshCw size={18} />}
           通过局域网电脑端转换为 PDF

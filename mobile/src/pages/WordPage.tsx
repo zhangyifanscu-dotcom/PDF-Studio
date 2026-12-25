@@ -1,3 +1,4 @@
+import { ExportNameField } from '../components/ExportNameField';
 import { useEffect, useState } from 'react';
 import {
   BookOpen,
@@ -15,7 +16,7 @@ import { ArtifactButtons } from '../components/ArtifactButtons';
 import { LanOfficePanel, type LanConversionResult } from '../components/LanOfficePanel';
 import { InlineNotice, Segmented, Toggle } from '../components/ui';
 import { buildDocxFromPdf, docxOutputName } from '../lib/office';
-import { parsePageRange, errorMessage, formatBytes, mimeForName } from '../lib/utils';
+import { resolveExportFilename, parsePageRange, errorMessage, formatBytes, mimeForName, stripExtension } from '../lib/utils';
 import { safeAddHistory } from '../lib/storage';
 
 type Direction = 'pdf2word' | 'word2pdf';
@@ -29,6 +30,7 @@ interface WordResult {
 
 export default function WordPage() {
   const app = useApp();
+  const [outputName, setOutputName] = useState('');
   const [direction, setDirection] = useState<Direction>(app.navHint === 'word2pdf' ? 'word2pdf' : 'pdf2word');
   const [pageRange, setPageRange] = useState('');
   const [includeSnapshots, setIncludeSnapshots] = useState(true);
@@ -67,7 +69,7 @@ export default function WordPage() {
         onProgress: (done, total, detail) => app.updateBusy(`${detail}（${done}/${total}）`),
       });
       const bytes = new Uint8Array(await blob.arrayBuffer());
-      const name = docxOutputName(app.fileName || 'document.pdf');
+      const name = resolveExportFilename(outputName, stripExtension(docxOutputName(app.fileName || 'document.pdf')), 'docx');
       setWordResult({ name, bytes, pages: pageNumbers.length, snapshots: includeSnapshots });
       app.toast('DOCX 已生成', 'success', 2800);
       safeAddHistory({
@@ -135,6 +137,7 @@ export default function WordPage() {
                 <span><CheckCircle2 size={15} />可选页面快照</span>
                 <span><CheckCircle2 size={15} />可继续编辑</span>
               </div>
+              <ExportNameField value={outputName} onChange={setOutputName} />
               <button type="button" className="btn btn-primary btn-block" onClick={generateWord}>
                 <Sparkles size={18} />生成 Word 文档（.docx）
               </button>

@@ -26,6 +26,24 @@ export function safeFileName(name: string, fallback = 'document'): string {
   return clean.slice(0, 160);
 }
 
+export function resolveExportFilename(
+  customName: string | undefined,
+  fallbackBase: string,
+  ext: string,
+  sequence?: number,
+): string {
+  const suffix = '.' + ext.replace(/^\./, '').toLowerCase();
+  const clean = (text: string) => (text.split(/[\\/]/).pop() || '')
+    .replace(/[\u0000-\u001f\u007f-\u009f<>:"|?*]/g, '').replace(/^[\s.]+|[\s.]+$/g, '');
+  let stem = clean(customName || '');
+  while (stem.toLowerCase().endsWith(suffix)) stem = clean(stem.slice(0, -suffix.length));
+  const number = stem && sequence ? '-' + String(sequence).padStart(3, '0') : '';
+  stem = stem || clean(fallbackBase) || 'document';
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])\s*(\.|$)/i.test(stem)) stem = '_' + stem;
+  // 为后缀和 Android 同名文件编号留出空间。
+  return clean(Array.from(stem).slice(0, 60 - number.length).join('')) + number + suffix;
+}
+
 export function withExtension(name: string, extension: string): string {
   const ext = extension.replace(/^\./, '');
   const stem = stripExtension(name).replace(/[. ]+$/g, '') || 'document';

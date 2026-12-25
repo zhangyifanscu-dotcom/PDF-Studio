@@ -11,7 +11,7 @@ const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
 const engine = await import('../lib/pdfEngine');
 const imagePdf = await import('../lib/imagePdf');
 const longImage = await import('../lib/longImage');
-const { parsePageRange, safeFileName, withExtension, stripExtension } = await import('../lib/utils');
+const { parsePageRange, resolveExportFilename, safeFileName, withExtension, stripExtension } = await import('../lib/utils');
 const { APP_VERSION } = await import('../lib/updater');
 
 function here(relative: string): string {
@@ -39,16 +39,20 @@ async function makeShapePdf(): Promise<Uint8Array> {
   return pdf.save();
 }
 
-test('版本号与桌面端 backend/config.py、package.json 对齐为 1.0.0', () => {
+test('版本号与桌面端 backend/config.py、package.json 对齐为 1.0.1', () => {
   const backend = readFileSync(here('../../../backend/config.py'), 'utf8');
   const versionMatch = /^APP_VERSION\s*=\s*["']([^"']+)["']/m.exec(backend);
   assert.ok(versionMatch, 'backend/config.py 中未找到 APP_VERSION');
   const packageJson = JSON.parse(readFileSync(here('../../package.json'), 'utf8')) as { version: string };
   const androidGradle = readFileSync(here('../../android/app/build.gradle'), 'utf8');
   const capacitorConfig = readFileSync(here('../../capacitor.config.ts'), 'utf8');
-  assert.equal(APP_VERSION, '1.0.0');
+  assert.equal(APP_VERSION, '1.0.1');
   assert.equal(versionMatch[1], APP_VERSION);
   assert.equal(packageJson.version, APP_VERSION);
+  const lock = JSON.parse(readFileSync(here('../../package-lock.json'), 'utf8'));
+  assert.equal(lock.version, APP_VERSION);
+  assert.equal(lock.packages[''].version, APP_VERSION);
+  assert.match(androidGradle, /versionCode\s+2\b/);
   assert.match(androidGradle, /applicationId "com\.yifanzhang\.pdfstudio"/);
   assert.match(androidGradle, new RegExp(`versionName "${APP_VERSION.replace(/\./g, '\\.')}"`));
   assert.match(capacitorConfig, /appId: 'com\.yifanzhang\.pdfstudio'/);
@@ -306,4 +310,17 @@ test('长图保护：非法页尺寸、负间距与空输入会被拒绝', () =>
   assert.throws(() => longImage.planLongImage([{ page: 1, width: 100, height: 100 }], { scale: 0, gap: 0, minScale: 0 }), /最小缩放/);
   const plan = longImage.planLongImage([{ page: 1, width: 100, height: 100 }], { scale: 2, gap: 0, limits: { maxHeight: 500, maxPixels: 100_000 } });
   assert.ok(plan.segments[0].height <= 500);
+});
+
+test('自定义导出名清理路径、非法字符并保留目标格式', () => {
+  const pdf = (name?: string) => resolveExportFilename(name, '默认', '.pdf');
+  assert.equal(pdf(' 季度汇报 '), '季度汇报.pdf');
+  assert.equal(pdf('季度汇报.PDF.pdf'), '季度汇报.pdf');
+  assert.equal(pdf('../..\\ .报<>:"|?*\u0001告. '), '报告.pdf');
+  assert.equal(pdf('NUL'), '_NUL.pdf');
+  assert.equal(pdf(' .<>:*?'), '默认.pdf');
+  assert.equal(pdf(), '默认.pdf');
+  assert.equal(resolveExportFilename('图册.jpg', '默认', 'jpg', 2), '图册-002.jpg');
+  assert.equal(resolveExportFilename('', '默认-第02页', 'jpg', 2), '默认-第02页.jpg');
+  assert.ok(resolveExportFilename('图'.repeat(120), '默认', 'jpg', 12).endsWith('-012.jpg'));
 });

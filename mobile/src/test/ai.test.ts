@@ -289,7 +289,7 @@ test('多轮问答请求与 Markdown 导出：传递历史、总结与引用，�
 
   const markdown = buildAiMarkdown({
     documentName: '年度合同.pdf',
-    currentVersion: '1.0.0',
+    currentVersion: '1.0.1',
     summaries: [{ title: '合同审查 · 文档总结', modeLabel: '合同审查', content: '识别到关键付款条款 [第3页]' }],
     chats: [{ question: '付款期限是多久？', answer: '30 日内 [第3页]' }],
   });

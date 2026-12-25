@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.0.1';
 export const GITHUB_OWNER = 'zhangyifanscu-dotcom';
 export const GITHUB_REPO = 'PDF-Studio';
 export const GITHUB_REPOSITORY = `${GITHUB_OWNER}/${GITHUB_REPO}`;

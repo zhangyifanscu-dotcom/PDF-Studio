@@ -1,3 +1,4 @@
+import { ExportNameField } from '../components/ExportNameField';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
@@ -22,7 +23,7 @@ import { pickLocalFiles, copyToClipboard, isAndroidNative, recognizeImageOffline
 import { combinedRotation, renderPageToBlob, type ExtractedPage } from '../lib/pdfEngine';
 import { IMAGE_INPUT_ACCEPT, isSupportedImageName, prepareImage } from '../lib/imagePdf';
 import { buildDocxFromText, docxOutputName } from '../lib/office';
-import { errorMessage, formatBytes, parsePageRange, stripExtension } from '../lib/utils';
+import { resolveExportFilename, errorMessage, formatBytes, parsePageRange, stripExtension } from '../lib/utils';
 import { safeAddHistory } from '../lib/storage';
 
 type SourceMode = 'pdf' | 'image';
@@ -51,6 +52,7 @@ function createId(): string {
 
 export default function ExtractPage() {
   const app = useApp();
+  const [outputName, setOutputName] = useState('');
   const [sourceMode, setSourceMode] = useState<SourceMode>('pdf');
   const [pageRange, setPageRange] = useState('');
   const [images, setImages] = useState<SelectedImage[]>([]);
@@ -317,8 +319,14 @@ export default function ExtractPage() {
         bytes = new Uint8Array(await blob.arrayBuffer());
         name = docxOutputName(`${base}-${meta.ocr ? 'OCR识别' : '提取文字'}`);
       }
+      name = resolveExportFilename(outputName, stripExtension(name), kind);
       app.updateBusy(`正在保存 ${name} 到 Download/PDFStudio/`);
       const saved = await saveToDevice(name, bytes);
+      await safeAddHistory({
+        operation: meta.ocr ? 'pdf-ocr' : 'pdf-to-text', label: '文字导出',
+        sourceNames: meta.sourceNames, outputNames: [name], outputCount: 1,
+        sizeBytes: bytes.byteLength, status: 'success',
+      });
       app.toast(`已导出 ${name} → ${saved.locationLabel}`, 'success', 3600);
     } catch (error) {
       app.toast(`导出失败：${errorMessage(error)}`, 'error', 4800);
@@ -427,6 +435,7 @@ export default function ExtractPage() {
             </div>
             <span className="result-icon"><CheckCircle2 size={24} /></span>
           </div>
+          <ExportNameField value={outputName} onChange={setOutputName} />
           <div className="extract-toolbar">
             <button type="button" className="btn btn-soft btn-sm" onClick={copyAll}><ClipboardCopy size={16} />复制全文</button>
             <button type="button" className="btn btn-soft btn-sm" onClick={() => exportFile('txt')}><FileCode2 size={16} />导出 .txt</button>

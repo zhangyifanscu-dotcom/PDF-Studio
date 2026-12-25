@@ -1,3 +1,4 @@
+import { ExportNameField } from '../components/ExportNameField';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   BookOpen,
@@ -39,7 +40,7 @@ import {
 import type { ExtractedPage } from '../lib/pdfEngine';
 import { copyToClipboard, saveToDevice } from '../lib/native';
 import { APP_VERSION } from '../lib/updater';
-import { errorMessage, safeFileName, stripExtension } from '../lib/utils';
+import { errorMessage, resolveExportFilename, stripExtension } from '../lib/utils';
 import { loadAiSettings, safeAddHistory, saveAiSettings } from '../lib/storage';
 
 interface ChatItem {
@@ -69,6 +70,7 @@ const SHORT_DESCRIPTIONS: Record<string, string> = {
 
 export default function AiPage() {
   const app = useApp();
+  const [outputName, setOutputName] = useState('');
   const { pdfDoc, getAllTexts, hasTextOverride } = app;
 
   const [settings, setSettings] = useState<AiSettings | null>(null);
@@ -411,7 +413,7 @@ export default function AiPage() {
       summaries: summaryText.trim() ? [{ title: `${currentMode.label} · 文档总结`, modeLabel: currentMode.label, content: summaryText }] : [],
       chats: chatPairs,
     });
-    const name = safeFileName(`${stripExtension(app.fileName || 'document')}-AI笔记.md`, 'AI笔记.md');
+    const name = resolveExportFilename(outputName, `${stripExtension(app.fileName || 'document')}-AI笔记`, 'md');
     const bytes = new TextEncoder().encode(markdown);
     app.showBusy('正在导出 AI 笔记…', `保存 Markdown 到 Download/PDFStudio/（不包含 API Key）`);
     try {
@@ -509,6 +511,7 @@ export default function AiPage() {
               ))}
             </div>
             <p className="template-description"><b>{currentMode.label}：</b>{currentMode.instruction}</p>
+            <ExportNameField value={outputName} onChange={setOutputName} />
             <div className="ai-button-row">
               {summaryRunning ? (
                 <button type="button" className="btn btn-danger-soft" onClick={stopSummary}><Square size={16} />停止生成</button>
@@ -604,6 +607,7 @@ export default function AiPage() {
                 </button>
               )}
             </form>
+            {chatPairs.length ? <ExportNameField value={outputName} onChange={setOutputName} /> : null}
             <div className="chat-footnote">
               <span>{chatRunning && chatStatus ? <><LoaderCircle size={13} className="spin" />{chatStatus}</> : '仅检索与问题相关的页面片段；完整对话保存在本机内存中，离开页面即清空。'}</span>
               {chatPairs.length ? <button type="button" className="text-button" onClick={() => void exportNotes()}><Download size={14} />导出问答</button> : null}

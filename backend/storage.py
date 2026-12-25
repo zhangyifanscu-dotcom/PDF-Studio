@@ -145,6 +145,24 @@ def safe_stem(name: str, fallback: str = "document") -> str:
     return (Path(clean).stem or fallback)[:80].strip(" .") or fallback
 
 
+def resolve_output_filename(custom_name: str | None, fallback_stem: str, extension: str) -> str:
+    """仅使用末级文件名，扩展名由导出格式决定。"""
+    suffix = "." + extension.lstrip(".").lower()
+
+    def clean(value: str) -> str:
+        leaf = value.replace("\\", "/").split("/")[-1]
+        leaf = _INVALID_CHARS.sub("", leaf)
+        return re.sub(r"^[\s.]+|[\s.]+$", "", re.sub(r"[\x7f-\x9f]", "", leaf))
+
+    stem = clean(custom_name or "")
+    while stem.lower().endswith(suffix):
+        stem = clean(stem[:-len(suffix)])
+    stem = clean((stem or clean(fallback_stem))[:110]) or "document"
+    if stem.split(".", 1)[0].rstrip().upper() in _WINDOWS_RESERVED:
+        stem = "_" + stem
+    return stem + suffix
+
+
 def output_path_for(file_id: str, display_name: str) -> Path:
     """生成带 file_id 前缀的输出路径；展示名保存在 ``__`` 之后。"""
 

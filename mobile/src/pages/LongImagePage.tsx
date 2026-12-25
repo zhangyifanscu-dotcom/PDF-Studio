@@ -1,3 +1,4 @@
+import { ExportNameField } from '../components/ExportNameField';
 import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
@@ -26,7 +27,7 @@ import {
   type LongImagePlan,
 } from '../lib/longImage';
 import { pickPdfAsLocalFile, saveToDevice } from '../lib/native';
-import { parsePageRange, errorMessage, formatBytes } from '../lib/utils';
+import { resolveExportFilename, parsePageRange, errorMessage, formatBytes, stripExtension } from '../lib/utils';
 import { safeAddHistory } from '../lib/storage';
 
 type ExportMode = 'long' | 'pages';
@@ -67,6 +68,12 @@ function makeObjectUrl(bytes: Uint8Array): string {
 
 export default function LongImagePage() {
   const app = useApp();
+  const [outputName, setOutputName] = useState('');
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const renameProps = (url: string) => ({
+    draft: drafts[url] ?? '',
+    onDraftChange: (value: string) => setDrafts(previous => ({ ...previous, [url]: value })),
+  });
   const [mode, setMode] = useState<ExportMode>('long');
   const [scale, setScale] = useState(2);
   const [pageRange, setPageRange] = useState('');
@@ -142,11 +149,13 @@ export default function LongImagePage() {
         app.fileName || 'document.pdf',
         (done, total, page) => app.updateBusy(`正在拼接 ${done}/${total} 页 · 当前第 ${page} 页`),
       );
+      setDrafts({});
       const artifacts: PreviewArtifact[] = [];
       for (const output of outputs) {
         const bytes = new Uint8Array(await output.blob.arrayBuffer());
         artifacts.push({
-          name: output.name,
+          name: resolveExportFilename(outputName, stripExtension(output.name), 'jpg',
+            outputs.length > 1 ? artifacts.length + 1 : undefined),
           bytes,
           url: makeObjectUrl(bytes),
           width: output.width,
@@ -206,11 +215,13 @@ export default function LongImagePage() {
         app.fileName || 'document.pdf',
         (done, total, page) => app.updateBusy(`正在渲染第 ${page} 页（${done}/${total}）`),
       );
+      setDrafts({});
       const artifacts: PreviewArtifact[] = [];
       for (const output of outputs) {
         const bytes = new Uint8Array(await output.blob.arrayBuffer());
         artifacts.push({
-          name: output.name,
+          name: resolveExportFilename(outputName, stripExtension(output.name), 'jpg',
+            outputs.length > 1 ? artifacts.length + 1 : undefined),
           bytes,
           url: makeObjectUrl(bytes),
           width: output.width,
@@ -252,9 +263,11 @@ export default function LongImagePage() {
     let saved = 0;
     try {
       for (let index = 0; index < outputs.length; index += 1) {
-        app.updateBusy(`正在保存 ${index + 1}/${outputs.length}：${outputs[index].name}`);
+        const item = outputs[index];
+        const filename = resolveExportFilename(drafts[item.url], stripExtension(item.name), 'jpg');
+        app.updateBusy(`正在保存 ${index + 1}/${outputs.length}：${filename}`);
         try {
-          await saveToDevice(outputs[index].name, outputs[index].bytes, 'image/jpeg');
+          await saveToDevice(filename, item.bytes, 'image/jpeg');
           saved += 1;
         } catch {
           // 单个文件失败时继续保存剩余图片，最后统一提示数量。
@@ -348,6 +361,7 @@ export default function LongImagePage() {
               ) : null}
             </>
           ) : null}
+          <ExportNameField value={outputName} onChange={setOutputName} />
           <button type="button" className="btn btn-primary btn-block" onClick={mode === 'long' ? generateLong : generatePages}>
             {mode === 'long' ? <Layers size={18} /> : <Files size={18} />}
             {mode === 'long' ? '生成并预览长图' : '逐页生成 JPG'}
@@ -376,7 +390,7 @@ export default function LongImagePage() {
           <div className="outputs-summary"><ImageIcon size={15} /><span>共 {outputs.length} 张 · {formatBytes(totalSize)} · 点击图片可放大查看</span></div>
           <div className={`artifact-grid ${mode === 'pages' ? 'is-page-grid' : ''}`}>
             {outputs.map((item, index) => (
-              <article className="artifact-card card" key={item.name}>
+              <article className="artifact-card card" key={item.url}>
                 <button
                   type="button"
                   className="artifact-preview-button"
@@ -395,7 +409,7 @@ export default function LongImagePage() {
                       : ` · 第 ${item.pages[0]} 页 · ${Math.round(item.scale * 100)}%`}
                   </span>
                 </div>
-                <ArtifactButtons name={item.name} bytes={item.bytes} mime="image/jpeg" />
+                <ArtifactButtons {...renameProps(item.url)} name={item.name} bytes={item.bytes} mime="image/jpeg" />
               </article>
             ))}
           </div>
@@ -413,7 +427,7 @@ export default function LongImagePage() {
         onClose={() => setPreview(null)}
         size="lg"
         footer={preview ? (
-          <ArtifactButtons name={preview.name} bytes={preview.bytes} mime="image/jpeg" className="modal-artifact-buttons" />
+          <ArtifactButtons {...renameProps(preview.url)} name={preview.name} bytes={preview.bytes} mime="image/jpeg" className="modal-artifact-buttons" />
         ) : undefined}
       >
         {preview ? (

@@ -12,7 +12,7 @@ import {
   type FetchResponseLike,
 } from '../lib/updater';
 
-const CURRENT = '1.0.0';
+const CURRENT = '1.0.1';
 const API_URL = 'https://api.github.com/repos/example/repo/releases/latest';
 const WEB_URL = 'https://github.com/example/repo/releases/latest';
 const EXPANDED_URL = 'https://github.com/example/repo/releases/expanded_assets/v1.4.0';
@@ -85,9 +85,9 @@ test('GitHub API 正常通道：解析新版本、更新日志与精确 APK 资�
 });
 
 test('GitHub API 正常通道：同版本 / 较旧版本提示无需更新，缺 APK 时 asset 为 null', () => {
-  const same = parseApiRelease(releasePayload('v1.0.0'), CURRENT);
+  const same = parseApiRelease(releasePayload('v1.0.1'), CURRENT);
   assert.equal(same.hasUpdate, false);
-  assert.equal(same.latestVersion, '1.0.0');
+  assert.equal(same.latestVersion, '1.0.1');
   const older = parseApiRelease(releasePayload('v0.9.9'), CURRENT);
   assert.equal(older.hasUpdate, false);
   const noApkPayload = { ...releasePayload(), assets: [{ name: 'PDFStudio-Setup-1.4.0.exe', browser_download_url: 'https://example.com/setup.exe', size: 100 }] };

@@ -393,9 +393,9 @@ public class PdfStudioNativePlugin extends Plugin {
         ioExecutor.execute(() -> {
             try {
                 byte[] bytes = Base64.decode(data, Base64.DEFAULT);
-                File folder = new File(getContext().getCacheDir(), "exports");
+                File folder = new File(getContext().getCacheDir(), "exports/" + UUID.randomUUID());
                 if (!folder.exists() && !folder.mkdirs()) throw new IOException("无法创建分享缓存目录");
-                File file = new File(folder, UUID.randomUUID().toString().substring(0, 8) + "-" + name);
+                File file = new File(folder, name);
                 try (FileOutputStream output = new FileOutputStream(file)) {
                     output.write(bytes);
                 }

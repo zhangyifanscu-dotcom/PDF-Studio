@@ -354,6 +354,7 @@
                       <div class="ai-markdown" id="aiSummaryOutput"><div class="ai-placeholder">选择风格与页码范围，点击“开始总结”。<br>长文档会自动按页分段提炼，再汇总为完整总结。</div></div>
                     </div>
                     <div class="ai-result-actions hidden" id="aiSummaryActions">
+                      <label class="export-name">导出文件名（可选）<input class="input" id="aiSummaryOutputName" type="text" maxlength="110" placeholder="留空自动命名，无需输入后缀"></label>
                       <button class="btn btn-ghost btn-sm" id="aiSummaryCopyBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制</span></button>
                       <button class="btn btn-ghost btn-sm" id="aiSummaryExportMdBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-file"></use></svg><span>导出 Markdown</span></button>
                       <button class="btn btn-ghost btn-sm" id="aiSummaryExportDocxBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-word"></use></svg><span>导出 Word</span></button>
@@ -368,6 +369,7 @@
                       <textarea class="ai-chat-input" id="aiChatInput" rows="2" placeholder="例如：合同的付款期限和违约责任是什么？" aria-label="输入问题"></textarea>
                       <button class="btn btn-primary btn-sm ai-chat-send" id="aiChatSendBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-send"></use></svg><span>发送</span></button>
                     </div>
+                    <label class="export-name">导出文件名（可选）<input class="input" id="aiChatOutputName" type="text" maxlength="110" placeholder="留空自动命名，无需输入后缀"></label>
                     <div class="ai-chat-foot">
                       <span class="ai-hint-inline">Enter 发送 · Shift+Enter 换行</span>
                       <div class="ai-chat-tools">
@@ -391,6 +393,7 @@
                     <div class="ai-status hidden" id="aiOcrStatus"><span class="ai-spinner"></span><span id="aiOcrStatusText">准备中…</span></div>
                     <div class="ai-ocr-result" id="aiOcrResult"><div class="ai-placeholder compact">选择识别范围后开始。结果可复制、导出 TXT / Markdown / Word，或一键生成可搜索双层 PDF。</div></div>
                     <div class="ai-ocr-result-actions hidden" id="aiOcrResultActions">
+                      <label class="export-name">导出文件名（可选）<input class="input" id="aiOcrOutputName" type="text" maxlength="110" placeholder="留空自动命名，无需输入后缀"></label>
                       <button class="btn btn-ghost btn-sm" id="aiOcrCopyBtn" type="button"><svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制</span></button>
                       <button class="btn btn-ghost btn-sm" id="aiOcrExportTxtBtn" type="button"><span>TXT</span></button>
                       <button class="btn btn-ghost btn-sm" id="aiOcrExportMdBtn" type="button"><span>Markdown</span></button>
@@ -476,6 +479,7 @@
                   <div><b>还原可编辑内容</b><small>基于 pdf2docx 识别段落、表格与图片；扫描件 PDF 需要先做 OCR。</small></div>
                 </div>
               </div>
+              <label class="export-name">导出文件名（可选）<input class="input" id="wordOutputName" type="text" maxlength="110" placeholder="留空自动命名，无需输入后缀"></label>
               <button class="btn btn-primary btn-block btn-lg" id="wordConvertBtn" type="button">
                 <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
                 <span id="wordConvertLabel">开始转换为 PDF</span>
@@ -567,6 +571,7 @@
                   <div><b>两种输出模式</b><small>高保真完整保留版式；可编辑模式可修改文本、替换图片。</small></div>
                 </div>
               </div>
+              <label class="export-name">导出文件名（可选）<input class="input" id="pptOutputName" type="text" maxlength="110" placeholder="留空自动命名，无需输入后缀"></label>
               <button class="btn btn-primary btn-block btn-lg" id="pptConvertBtn" type="button">
                 <svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg>
                 <span id="pptConvertLabel">开始转换为 PDF</span>
@@ -654,6 +659,7 @@
                 <div class="summary-row"><span>合并顺序</span><b id="imagesSummaryOrder">按当前网格顺序</b></div>
                 <div class="summary-note"><svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg><span>透明背景会合成白底，动图取第一帧；EXIF 方向自动校正。</span></div>
               </div>
+              <label class="export-name">导出文件名（可选）<input class="input" id="imagesOutputName" type="text" maxlength="110" placeholder="留空自动命名，无需输入后缀"></label>
               <button class="btn btn-primary btn-block btn-lg" id="imagesConvertBtn" type="button" disabled>
                 <svg class="icon" aria-hidden="true"><use href="#i-image"></use></svg>
                 <span>合成 PDF</span>
@@ -762,6 +768,7 @@
                     </div>
                   </div>
                 </div>
+                <label class="export-name">导出文件名（可选）<input class="input" id="longOutputName" type="text" maxlength="110" placeholder="留空自动命名，无需输入后缀"></label>
                 <button class="btn btn-primary btn-block btn-lg" id="longConvertBtn" type="button" disabled>
                   <svg class="icon" aria-hidden="true"><use href="#i-long"></use></svg>
                   <span>生成长图</span>
@@ -878,6 +885,7 @@
                 <span class="info-tile-icon"><svg class="icon" aria-hidden="true"><use href="#i-sparkles"></use></svg></span>
                 <div><b id="ocrModeHintTitle">提取文字：可预览、复制与导出</b><small id="ocrModeHintText">识别完成后显示每页文本、平均置信度；可导出 TXT、Markdown、Word，并记入转换记录。也可在结果中继续生成可搜索双层 PDF。</small></div>
               </div>
+              <label class="export-name">导出文件名（可选）<input class="input" id="ocrOutputName" type="text" maxlength="110" placeholder="留空自动命名，无需输入后缀"></label>
               <button class="btn btn-primary btn-block btn-lg" id="ocrRunBtn" type="button" disabled>
                 <svg class="icon" aria-hidden="true"><use href="#i-ocr"></use></svg>
                 <span id="ocrRunLabel">开始识别</span>
@@ -1020,7 +1028,7 @@
                   </div>
                 </div>
                 <div class="update-head-meta">
-                  <span class="update-version" id="updateVersion">当前版本 v1.0.0</span>
+                  <span class="update-version" id="updateVersion">当前版本 v1.0.1</span>
                   <span class="update-badge is-idle" id="updateBadge"><i aria-hidden="true"></i><span id="updateBadgeText">待检查</span></span>
                 </div>
               </div>
@@ -1454,7 +1462,7 @@
                   <path d="M23.5 28.5A8.5 8.5 0 0 1 36.5 27M34.5 35.5A8.5 8.5 0 0 1 21.5 37"/>
                 </g>
                 <text x="53" y="29" font-size="9.5" font-weight="700" fill="#2c4565">保持最新</text>
-                <text x="53" y="43" font-size="8.5" fill="#8494ad">v1.0.0 → v1.1.0</text>
+                <text x="53" y="43" font-size="8.5" fill="#8494ad">v1.0.1 → v1.1.0</text>
               </g>
               <g transform="translate(10 190)" filter="url(#onbArt4ShadowSm)">
                 <rect width="152" height="30" rx="12" fill="#fff" opacity=".96"/>

@@ -39,7 +39,7 @@ def update_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(config, "UPDATE_STATE_FILE", data_dir / "update_state.json")
     monkeypatch.setattr(config, "UPDATES_DIR", data_dir / "updates")
     monkeypatch.setattr(config, "WORK_DIR", app_dir)
-    monkeypatch.setattr(config, "APP_VERSION", "1.0.0")
+    monkeypatch.setattr(config, "APP_VERSION", "1.0.1")
     monkeypatch.setattr(config, "IS_FROZEN", False)
     return tmp_path
 
@@ -201,7 +201,7 @@ def test_settings_defaults_never_expose_token(update_env: Path) -> None:
     assert public["has_token"] is False
     assert public["token_masked"] == ""
     assert "token" not in public
-    assert public["current_version"] == "1.0.0"
+    assert public["current_version"] == "1.0.1"
     assert not config.UPDATE_SETTINGS_FILE.exists()
 
 
@@ -309,7 +309,7 @@ def test_check_release_update_and_request_headers(update_env: Path) -> None:
     assert result["source"] == "release"
     assert result["latest_version"] == "v2.0.0"
     assert result["latest_version_number"] == "2.0.0"
-    assert result["current_version"] == "1.0.0"
+    assert result["current_version"] == "1.0.1"
     assert result["latest_name"] == "PDF Studio v2.0.0"
     assert result["release"]["tag_name"] == "v2.0.0"
     assert "新增 GitHub 自动更新" in result["notes"]
@@ -339,7 +339,7 @@ def test_check_release_update_and_request_headers(update_env: Path) -> None:
 
 def test_check_release_already_latest(update_env: Path) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=release_json("v1.0.0"))
+        return httpx.Response(200, json=release_json("v1.0.1"))
 
     with make_client(handler) as client:
         result = update_service.check_for_update({"repo": "acme/pdf-studio", "channel": "release"}, client=client)
@@ -347,7 +347,7 @@ def test_check_release_already_latest(update_env: Path) -> None:
     assert result["update_available"] is False
     assert result["has_update"] is False
     assert result["status"] == "up_to_date"
-    assert result["latest_version"] == "v1.0.0"
+    assert result["latest_version"] == "v1.0.1"
     assert "已是最新" in result["message"]
     assert update_service.get_public_settings()["last_result"]["status"] == "up_to_date"
 
@@ -404,7 +404,7 @@ def test_auto_channel_falls_back_to_commit_when_release_404(update_env: Path) ->
 
 def test_source_channel_compares_recorded_commit(update_env: Path) -> None:
     sha = "d" * 40
-    write_state({"commit": sha, "version": "1.0.0"})
+    write_state({"commit": sha, "version": "1.0.1"})
     seen: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -421,7 +421,7 @@ def test_source_channel_compares_recorded_commit(update_env: Path) -> None:
     assert seen == ["/repos/acme/pdf-studio/commits/main"]
 
     # 本地记录的 commit 落后时提示有更新；分支名需要 URL 编码
-    write_state({"commit": "e" * 40, "version": "1.0.0"})
+    write_state({"commit": "e" * 40, "version": "1.0.1"})
     seen.clear()
 
     def handler2(request: httpx.Request) -> httpx.Response:

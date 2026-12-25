@@ -1333,3 +1333,75 @@ def test_desktop_api_save_as_reveal_and_open_output(
         assert seen[-1] == config.OUTPUT_DIR.resolve()
     finally:
         storage.remove_quietly(source)
+
+
+@pytest.mark.parametrize("custom,expected", [
+    (" 季度汇报 ", "季度汇报.pdf"),
+    ("季度汇报.PDF.pdf", "季度汇报.pdf"),
+    (' .报<>:"|?*\x01告. ', "报告.pdf"),
+    ("../../..\\安全.pdf", "安全.pdf"),
+    ("CON", "_CON.pdf"),
+    (" . . ", "默认.pdf"),
+    ("<>:*?", "默认.pdf"),
+    (None, "默认.pdf"),
+])
+def test_custom_output_name_normalization(custom, expected):
+    assert storage.resolve_output_filename(custom, "默认", ".pdf") == expected
+
+
+def test_custom_output_name_exports(client, assets, monkeypatch, tmp_path):
+    from urllib.parse import unquote
+    from backend.services import ocr_service
+
+    def check(response, expected):
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["name"] == expected
+        download = client.get(f"/api/files/{result['file_id']}/download")
+        assert download.status_code == 200 and download.content
+        assert expected in unquote(download.headers["content-disposition"])
+        records = client.get("/api/history").json()["items"]
+        assert next(r for r in records if r["file_id"] == result["file_id"])["output_name"] == expected
+
+    check(client.post("/api/convert/images-to-pdf", files={"files": ("a.png", _make_png_bytes(), "image/png")},
+                      data={"output_name": "../季度汇报.PDF"}), "季度汇报.pdf")
+    for mode, ext in [("long", "jpg"), ("pages", "zip")]:
+        check(client.post("/api/convert/pdf-to-long-image",
+                          files={"file": ("a.pdf", assets["pdf"].read_bytes(), "application/pdf")},
+                          data={"mode": mode, "dpi": "100", "output_name": "图册"}), f"图册.{ext}")
+
+    job = ocr_service.OCRJob(
+        job_id="test", job_dir=tmp_path, source_type="pdf", source_names=["a.pdf"],
+        source_label="a.pdf", page_numbers=[1], dpi=150, created_at="", created_ts=0,
+        profile=None, pdf_path=assets["pdf"], image_paths=[],
+        pages=[{"page": 1, "text": "正文", "width": 600, "height": 800, "lines": []}], text="正文",
+    )
+    monkeypatch.setattr(ocr_service.ocr_service, "get_job", lambda _: job)
+    for fmt in ("txt", "md", "docx"):
+        check(client.post("/api/ocr/export", json={
+            "job_id": "test", "format": fmt, "output_name": f"识别.{fmt.upper()}",
+        }), f"识别.{fmt}")
+    check(client.post("/api/ocr/searchable-pdf", json={"job_id": "test", "output_name": "检索"}), "检索.pdf")
+    for kind, fmt in [("summary", "md"), ("chat", "docx")]:
+        check(client.post("/api/ai/export", json={"title": "标题", "content": "正文", "kind": kind,
+                                                  "format": fmt, "output_name": "笔记"}), f"笔记.{fmt}")
+
+
+@pytest.mark.parametrize("tool,ext", [("word", "docx"), ("ppt", "pptx")])
+def test_custom_output_name_office(client, assets, monkeypatch, tool, ext):
+    def fake_office(source, target):
+        assert source.exists()
+        _write_fake_pdf(target)
+        return {"engine": "test"}
+
+    monkeypatch.setattr(office_service, f"convert_{tool}_to_pdf", fake_office)
+    for endpoint, source, target in [(f"{tool}-to-pdf", ext, "pdf"), (f"pdf-to-{tool}", "pdf", ext)]:
+        response = client.post(
+            f"/api/convert/{endpoint}",
+            files={"file": (f"source.{source}", assets[source].read_bytes())},
+            data={"output_name": "计划.v2", "page_range": "1"},
+        )
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["name"] == f"计划.v2.{target}"
+        assert _download(client, result)

@@ -8278,3 +8278,16 @@ select:focus-visible,
     flex: 1 1 140px;
   }
 }
+
+.export-name {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 10px 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.export-name .input { width: 100%; min-width: 0; font-weight: 400; }
+.ai-panel .export-name { flex: 0 0 100%; grid-column: 1 / -1; margin: 4px 0; }
+.ai-panel > .export-name { flex-basis: auto; }
+.ai-panel .export-name .input { height: 32px; font-size: 12px; }

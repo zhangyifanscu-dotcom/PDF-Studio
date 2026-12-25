@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, Share2 } from 'lucide-react';
 import { useApp } from '../state';
 import { saveToDevice, shareBytes } from '../lib/native';
-import { errorMessage, mimeForName } from '../lib/utils';
+import { ExportNameField } from './ExportNameField';
+import { errorMessage, extensionOf, mimeForName, resolveExportFilename, stripExtension } from '../lib/utils';
 import { Spinner } from './ui';
 
 export function ArtifactButtons({
@@ -10,14 +11,22 @@ export function ArtifactButtons({
   bytes,
   mime,
   className = '',
+  draft,
+  onDraftChange,
 }: {
   name: string;
   bytes: Uint8Array;
   mime?: string;
   className?: string;
+  draft?: string;
+  onDraftChange?: (value: string) => void;
 }) {
   const app = useApp();
   const [saving, setSaving] = useState(false);
+  const [localName, setLocalName] = useState('');
+  useEffect(() => { setLocalName(''); }, [bytes]);
+  const customName = draft ?? localName;
+  const filename = resolveExportFilename(customName, stripExtension(name), extensionOf(name));
   const resolvedMime = mime || mimeForName(name);
 
   const save = async () => {
@@ -25,7 +34,7 @@ export function ArtifactButtons({
     setSaving(true);
     app.showBusy('正在保存到手机…', '写入 Download/PDFStudio/ 或浏览器下载目录');
     try {
-      const saved = await saveToDevice(name, bytes, resolvedMime);
+      const saved = await saveToDevice(filename, bytes, resolvedMime);
       app.toast(`已保存到 ${saved.locationLabel}`, 'success', 3600);
     } catch (error) {
       app.toast(`保存失败：${errorMessage(error)}`, 'error', 4400);
@@ -37,7 +46,7 @@ export function ArtifactButtons({
 
   const share = async () => {
     try {
-      await shareBytes(name, bytes, resolvedMime);
+      await shareBytes(filename, bytes, resolvedMime);
     } catch (error) {
       if (!(error instanceof DOMException && error.name === 'AbortError')) {
         app.toast(`无法调起系统分享：${errorMessage(error)}`, 'error', 4200);
@@ -47,6 +56,7 @@ export function ArtifactButtons({
 
   return (
     <div className={`artifact-buttons ${className}`}>
+      <ExportNameField rename value={customName} onChange={onDraftChange ?? setLocalName} placeholder={name} />
       <button type="button" className="btn btn-soft" onClick={save} disabled={saving}>
         {saving ? <Spinner size={17} /> : <Download size={18} />}保存到手机
       </button>

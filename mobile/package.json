@@ -1,7 +1,7 @@
 {
   "name": "pdf-studio-mobile",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "PDF Studio Android 移植版：基于 Capacitor 的 100% 离线 PDF 工具集",
   "type": "module",
   "scripts": {

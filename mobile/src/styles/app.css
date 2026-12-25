@@ -4094,3 +4094,8 @@ code,
 }
 .reader-render-loading { animation: reader-delay 200ms step-end; }
 @keyframes reader-delay { from { opacity: 0; } to { opacity: 1; } }
+
+.export-name-field { flex: none; width: 100%; min-width: 0; margin: 5px 0; }
+.export-name-row { display: flex; align-items: center; gap: 8px; }
+.export-name-row input, .export-name-field select { min-width: 0; width: 100%; font-size: 13px; }
+.export-name-row button { flex: none; white-space: nowrap; }

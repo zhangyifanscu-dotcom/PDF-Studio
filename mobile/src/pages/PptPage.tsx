@@ -1,3 +1,4 @@
+import { ExportNameField } from '../components/ExportNameField';
 import { useEffect, useState } from 'react';
 import {
   BookOpen,
@@ -16,7 +17,7 @@ import { ArtifactButtons } from '../components/ArtifactButtons';
 import { LanOfficePanel, type LanConversionResult } from '../components/LanOfficePanel';
 import { InlineNotice, Segmented } from '../components/ui';
 import { buildPptxFromPdf, pptxOutputName, type PptExportMode } from '../lib/office';
-import { parsePageRange, errorMessage, formatBytes } from '../lib/utils';
+import { resolveExportFilename, parsePageRange, errorMessage, formatBytes, stripExtension } from '../lib/utils';
 import { safeAddHistory } from '../lib/storage';
 
 type Direction = 'pdf2ppt' | 'ppt2pdf';
@@ -35,6 +36,7 @@ const MODE_LABEL: Record<PptExportMode, string> = {
 
 export default function PptPage() {
   const app = useApp();
+  const [outputName, setOutputName] = useState('');
   const [direction, setDirection] = useState<Direction>(app.navHint === 'ppt2pdf' ? 'ppt2pdf' : 'pdf2ppt');
   const [mode, setMode] = useState<PptExportMode>('image');
   const [pageRange, setPageRange] = useState('');
@@ -72,7 +74,7 @@ export default function PptPage() {
         mode,
         onProgress: (done, total, detail) => app.updateBusy(`${detail}（${done}/${total}）`),
       });
-      const name = pptxOutputName(app.fileName || 'document.pdf');
+      const name = resolveExportFilename(outputName, stripExtension(pptxOutputName(app.fileName || 'document.pdf')), 'pptx');
       setPptResult({ name, bytes, pages: pageNumbers.length, mode });
       app.toast('PPTX 已生成', 'success', 2800);
       safeAddHistory({
@@ -150,6 +152,7 @@ export default function PptPage() {
                 <span><CheckCircle2 size={15} />逐页保留版式 / 文本</span>
                 <span><CheckCircle2 size={15} />可继续编辑</span>
               </div>
+              <ExportNameField value={outputName} onChange={setOutputName} />
               <button type="button" className="btn btn-primary btn-block" onClick={generatePpt}>
                 <Sparkles size={18} />生成 PPT 演示文稿（.pptx）
               </button>

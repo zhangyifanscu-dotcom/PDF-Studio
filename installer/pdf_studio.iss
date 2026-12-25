@@ -15,16 +15,16 @@
 ;    /DELETEDATA 删除，或 /KEEPDATA 显式保留。
 ;
 ;  编译（推荐通过 installer\build_installer.ps1 自动传入版本号）：
-;    ISCC.exe /DMyAppVersion=1.0.0 /DMyAppVersionQuad=1.0.0.0 installer\pdf_studio.iss
+;    ISCC.exe /DMyAppVersion=1.0.1 /DMyAppVersionQuad=1.0.1.0 installer\pdf_studio.iss
 ;  产物：dist\PDFStudio-Setup-<MyAppVersion>.exe
 ; ============================================================================
 
 #define MyAppName "PDF Studio"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "1.0.1"
 #endif
 #ifndef MyAppVersionQuad
-  #define MyAppVersionQuad "1.0.0.0"
+  #define MyAppVersionQuad "1.0.1.0"
 #endif
 #define MyAppExeName "PDFStudio.exe"
 #define MyAppPublisher "Yifan Zhang & Gemini Neon"

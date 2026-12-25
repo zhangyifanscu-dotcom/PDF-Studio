@@ -26,7 +26,7 @@ from typing import Callable
 
 APP_NAME = "PDF Studio"
 APP_SUBTITLE = "全能 PDF 转换与阅读器"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 
 _PROJECT_DIR = Path(__file__).resolve().parent.parent
 IS_FROZEN = bool(getattr(sys, "frozen", False))

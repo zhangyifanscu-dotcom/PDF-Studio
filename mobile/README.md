@@ -1,6 +1,6 @@
 # PDF Studio · Android 移动版
 
-`mobile/` 是基于 **Capacitor 7 + Vite + React + TypeScript** 的独立 Android 移植工程，包名 `com.yifanzhang.pdfstudio`，应用名 **PDF Studio**，版本 **1.0.0**（与 `backend/config.py` 的 `APP_VERSION`、桌面端一致）。桌面端 Python 代码（`app.py`、`backend/`、`frontend/`、`installer/`、`tests/`）不参与本工程的构建，也不会被修改。
+`mobile/` 是基于 **Capacitor 7 + Vite + React + TypeScript** 的独立 Android 移植工程，包名 `com.yifanzhang.pdfstudio`，应用名 **PDF Studio**，版本 **1.0.1**（与 `backend/config.py` 的 `APP_VERSION`、桌面端一致）。桌面端 Python 代码（`app.py`、`backend/`、`frontend/`、`installer/`、`tests/`）不参与本工程的构建，也不会被修改。
 
 - **核心功能 100% 本地离线**：阅读、图片合 PDF、PDF 转长图、PDF → Word / PPT、文本提取、Google ML Kit 中文 OCR 都在手机本地完成。
 - **100% 离线打包**：`pdfjs-dist` 的 Worker、CMap（含 `UniGB-UCS2-H` 等简体中文 CMap）与标准字体全部复制到 `public/pdfjs/`，再由 Vite 打包进 APK 的 `assets/public/`。不使用任何 CDN、远程字体或在线脚本。
@@ -64,7 +64,7 @@ mobile/
     │   └── PdfStudioNativePlugin.java   # URI 读取、MediaStore、FileProvider、HTTP、APK 安装、ML Kit OCR
     ├── app/src/main/AndroidManifest.xml # ACTION_VIEW PDF、INTERNET、未知来源安装、旧版存储
     ├── app/src/main/res/                # 由品牌图标生成的 mipmap / splash 资源
-    ├── app/build.gradle                 # applicationId / versionName 1.0.0 / ML Kit 依赖
+    ├── app/build.gradle                 # applicationId / versionName 1.0.1 / ML Kit 依赖
     ├── build.gradle                     # 将全部 Android 子工程锁定为 Java 17（兼容 JDK 17）
     └── gradlew / gradlew.bat
 ```
@@ -139,7 +139,7 @@ cd mobile\android
 产物：`mobile/android/app/build/outputs/apk/debug/app-debug.apk`。将其复制为发布命名：
 
 ```powershell
-Copy-Item mobile\android\app\build\outputs\apk\debug\app-debug.apk "dist\PDFStudio-1.0.0-android-debug.apk"
+Copy-Item mobile\android\app\build\outputs\apk\debug\app-debug.apk "dist\PDFStudio-1.0.1-android-debug.apk"
 ```
 
 > 本地与 CI 的 Android 包目前均为 **debug 签名**（安装可用，适合真机测试）。正式上架 / 正式更新应配置自己的 release keystore（未包含在本仓库中）。不同调试证书签名的 APK 无法覆盖安装，需要先卸载旧调试版（会清空应用内设置和记录）。
@@ -156,7 +156,7 @@ Copy-Item mobile\android\app\build\outputs\apk\debug\app-debug.apk "dist\PDFStud
 
 ```powershell
 adb devices
-adb install -r dist\PDFStudio-1.0.0-android-debug.apk
+adb install -r dist\PDFStudio-1.0.1-android-debug.apk
 adb shell monkey -p com.yifanzhang.pdfstudio -c android.intent.category.LAUNCHER 1
 adb logcat -d -s AndroidRuntime:E Capacitor/Console:E
 ```
