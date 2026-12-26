@@ -26,7 +26,7 @@ from typing import Callable
 
 APP_NAME = "PDF Studio"
 APP_SUBTITLE = "全能 PDF 转换与阅读器"
-APP_VERSION = "1.0.2"
+APP_VERSION = "1.0.3"
 
 _PROJECT_DIR = Path(__file__).resolve().parent.parent
 IS_FROZEN = bool(getattr(sys, "frozen", False))
@@ -135,6 +135,8 @@ OCR_JOB_DIR = DATA_DIR / "ocr_jobs"
 UPDATE_SETTINGS_FILE = DATA_DIR / "update_settings.json"
 UPDATE_STATE_FILE = DATA_DIR / "update_state.json"
 UPDATES_DIR = DATA_DIR / "updates"
+#: 单实例运行登记（pid / port / 本机一次性校验 token）；主实例退出时仅清理自身记录。
+INSTANCE_FILE = DATA_DIR / "instance.json"
 
 # GitHub 自动更新的默认仓库；用户可在设置中覆盖或显式清空。
 DEFAULT_UPDATE_REPO = "zhangyifanscu-dotcom/PDF-Studio"

@@ -14,8 +14,11 @@ pywebview 在 Windows 使用 Edge WebView2，在 macOS 使用 WKWebView。
 from __future__ import annotations
 
 import argparse
+import ctypes
+import json
 import multiprocessing
 import os
+import secrets
 import shutil
 import socket
 import subprocess
@@ -24,18 +27,33 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 import webbrowser
+from collections import deque
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 import uvicorn
 
-from backend import config, storage
+from backend import config, main as backend_main, storage
 from backend.errors import PDFStudioError
 from backend.main import app as fastapi_app
 
 APP_TITLE = f"{config.APP_NAME} · {config.APP_SUBTITLE}"
+
+#: Windows 内核级单实例互斥体名；安装程序 pdf_studio.iss 的 AppMutex 与此保持一致。
+SINGLE_INSTANCE_MUTEX_NAME = r"Local\PDFStudio_SingleInstance_Mutex"
+ERROR_ALREADY_EXISTS = 183
+#: 第二个实例等待主实例写入 instance.json / 启动本地服务的总时长（秒）。
+SECOND_INSTANCE_WAIT_SECONDS = 2.0
+SECOND_INSTANCE_RETRY_INTERVAL = 0.1
+WINDOW_TITLE_KEYWORD = "PDF Studio"
+SW_RESTORE = 9
+
+_win32_dll_lock = threading.Lock()
+_kernel32_dll: Any = None
+_user32_dll: Any = None
 
 
 def ensure_windowed_stdio() -> None:
@@ -80,6 +98,494 @@ def find_free_port(host: str = "127.0.0.1") -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind((host, 0))
         return int(sock.getsockname()[1])
+
+
+# ---------------------------------------------------------------------------
+# Windows 单实例：命名互斥体、instance.json 登记、激活转发与窗口兜底
+# ---------------------------------------------------------------------------
+
+
+def single_instance_mutex_name() -> str:
+    """返回当前使用的单实例互斥体名；自动化测试可用环境变量隔离。"""
+
+    override = (os.environ.get("PDF_STUDIO_SINGLE_INSTANCE_KEY") or "").strip()
+    if override:
+        return override if "\\" in override else f"Local\\{override}"
+    return SINGLE_INSTANCE_MUTEX_NAME
+
+
+def multi_instance_allowed() -> bool:
+    """``PDF_STUDIO_ALLOW_MULTI_INSTANCE=1`` 时跳过单实例锁（供冒烟测试使用）。"""
+
+    return (os.environ.get("PDF_STUDIO_ALLOW_MULTI_INSTANCE") or "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+
+
+def single_instance_enabled(args: argparse.Namespace) -> bool:
+    """仅 Windows 桌面模式启用单实例；``--web`` 与显式放行环境变量除外。"""
+
+    if sys.platform != "win32":
+        return False
+    if bool(getattr(args, "web", False)):
+        return False
+    return not multi_instance_allowed()
+
+
+def _load_kernel32() -> Any:
+    global _kernel32_dll
+    if _kernel32_dll is None:
+        with _win32_dll_lock:
+            if _kernel32_dll is None:
+                dll = ctypes.WinDLL("kernel32", use_last_error=True)
+                dll.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p]
+                dll.CreateMutexW.restype = ctypes.c_void_p
+                dll.CloseHandle.argtypes = [ctypes.c_void_p]
+                dll.CloseHandle.restype = ctypes.c_bool
+                _kernel32_dll = dll
+    return _kernel32_dll
+
+
+def _load_user32() -> Any:
+    global _user32_dll
+    if _user32_dll is None:
+        with _win32_dll_lock:
+            if _user32_dll is None:
+                dll = ctypes.WinDLL("user32", use_last_error=True)
+                dll.FindWindowW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p]
+                dll.FindWindowW.restype = ctypes.c_void_p
+                dll.EnumWindows.restype = ctypes.c_bool
+                dll.IsWindowVisible.argtypes = [ctypes.c_void_p]
+                dll.IsWindowVisible.restype = ctypes.c_bool
+                dll.GetWindowTextLengthW.argtypes = [ctypes.c_void_p]
+                dll.GetWindowTextLengthW.restype = ctypes.c_int
+                dll.GetWindowTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+                dll.GetWindowTextW.restype = ctypes.c_int
+                dll.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+                dll.ShowWindow.restype = ctypes.c_bool
+                dll.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+                dll.SetForegroundWindow.restype = ctypes.c_bool
+                dll.BringWindowToTop.argtypes = [ctypes.c_void_p]
+                dll.BringWindowToTop.restype = ctypes.c_bool
+                _user32_dll = dll
+    return _user32_dll
+
+
+class SingleInstanceMutex:
+    """Windows 内核级命名互斥体（``CreateMutexW``）。
+
+    ``acquire()`` 在互斥体已存在（``ERROR_ALREADY_EXISTS``）时返回 ``False``，并立即关闭
+    自己打开的句柄；只有首个成功创建的实例持有句柄，并在退出时通过 ``CloseHandle`` 释放。
+    """
+
+    def __init__(self, name: str | None = None) -> None:
+        self.name = name or single_instance_mutex_name()
+        self.handle: int | None = None
+        self.already_exists = False
+
+    def acquire(self) -> bool:
+        if sys.platform != "win32":
+            return True
+        kernel32 = _load_kernel32()
+        ctypes.set_last_error(0)
+        handle = kernel32.CreateMutexW(None, False, self.name)
+        last_error = ctypes.get_last_error()
+        if not handle:
+            self.already_exists = False
+            raise OSError(last_error, f"CreateMutexW 失败（错误码 {last_error}）：{self.name}")
+        if last_error == ERROR_ALREADY_EXISTS:
+            self.already_exists = True
+            self.handle = None
+            try:
+                kernel32.CloseHandle(handle)
+            except Exception:
+                pass
+            return False
+        self.already_exists = False
+        self.handle = int(handle)
+        return True
+
+    def release(self) -> None:
+        handle, self.handle = self.handle, None
+        if not handle:
+            return
+        try:
+            _load_kernel32().CloseHandle(handle)
+        except Exception:
+            pass
+
+    def __enter__(self) -> "SingleInstanceMutex":
+        self.acquire()
+        return self
+
+    def __exit__(self, *_exc: Any) -> None:
+        self.release()
+
+
+def read_instance_record(path: Path | None = None) -> dict[str, Any] | None:
+    """读取并校验 ``data/instance.json``；缺失或内容无效时返回 ``None``。"""
+
+    target = Path(path) if path is not None else config.INSTANCE_FILE
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    pid = raw.get("pid")
+    port = raw.get("port")
+    token = raw.get("token")
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return None
+    if isinstance(port, bool) or not isinstance(port, int) or not (1 <= port <= 65535):
+        return None
+    if not isinstance(token, str) or not token:
+        return None
+    return {"pid": pid, "port": port, "token": token}
+
+
+def write_instance_record(
+    port: int,
+    token: str,
+    *,
+    pid: int | None = None,
+    path: Path | None = None,
+) -> Path:
+    """原子写入主实例登记（先写同目录临时文件再 ``os.replace``）。"""
+
+    target = Path(path) if path is not None else config.INSTANCE_FILE
+    target_pid = os.getpid() if pid is None else int(pid)
+    payload = {"pid": target_pid, "port": int(port), "token": str(token)}
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    try:
+        with tmp.open("w", encoding="utf-8") as fh:
+            json.dump(payload, fh, ensure_ascii=False)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+    return target
+
+
+def remove_instance_record(pid: int | None = None, path: Path | None = None) -> bool:
+    """仅当 ``instance.json`` 中的 ``pid`` 与目标 pid 一致时才删除。"""
+
+    target = Path(path) if path is not None else config.INSTANCE_FILE
+    target_pid = os.getpid() if pid is None else int(pid)
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(raw, dict):
+        return False
+    recorded_pid = raw.get("pid")
+    if isinstance(recorded_pid, bool) or not isinstance(recorded_pid, int) or recorded_pid != target_pid:
+        return False
+    try:
+        target.unlink()
+    except OSError:
+        return False
+    return True
+
+
+def forward_to_existing_instance(
+    pdf_path: Path | None,
+    *,
+    timeout: float | None = None,
+    retry_interval: float | None = None,
+    instance_file: Path | None = None,
+) -> bool:
+    """向已运行主实例发送 ``POST /api/desktop/activate``，短时间内重试等待其登记完成。"""
+
+    wait_seconds = SECOND_INSTANCE_WAIT_SECONDS if timeout is None else max(0.0, float(timeout))
+    interval = (
+        SECOND_INSTANCE_RETRY_INTERVAL if retry_interval is None else max(0.01, float(retry_interval))
+    )
+    deadline = time.monotonic() + wait_seconds
+    last_error = "尚未找到主实例登记文件"
+    while True:
+        record = read_instance_record(instance_file)
+        if record is None:
+            last_error = "instance.json 不存在或内容无效"
+        else:
+            url = f"http://127.0.0.1:{record['port']}/api/desktop/activate"
+            body: dict[str, Any] = {"token": record["token"]}
+            if pdf_path is not None:
+                body["pdf_path"] = str(pdf_path)
+            request = urllib.request.Request(
+                url,
+                data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
+                headers={"Content-Type": "application/json", "Accept": "application/json"},
+                method="POST",
+            )
+            remaining = max(0.2, deadline - time.monotonic())
+            try:
+                with urllib.request.urlopen(request, timeout=min(1.5, remaining)) as response:
+                    status = int(getattr(response, "status", 200))
+                    if 200 <= status < 300:
+                        return True
+                    last_error = f"HTTP {status}"
+            except urllib.error.HTTPError as exc:
+                last_error = f"HTTP {exc.code}"
+                try:
+                    exc.close()
+                except Exception:
+                    pass
+            except (urllib.error.URLError, OSError, TimeoutError) as exc:
+                last_error = str(exc)
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            _log_startup(f"无法通知已运行实例（{last_error}）", error=True)
+            return False
+        time.sleep(min(interval, remaining))
+
+
+def find_pdf_studio_window(keyword: str = WINDOW_TITLE_KEYWORD) -> int | None:
+    """查找标题含 ``PDF Studio`` 的可见顶层窗口（精确标题优先，其次 EnumWindows）。"""
+
+    if sys.platform != "win32":
+        return None
+    try:
+        user32 = _load_user32()
+        exact = user32.FindWindowW(None, APP_TITLE)
+        if exact:
+            return int(exact)
+        needle = keyword.lower()
+        matches: list[int] = []
+        wnd_enum_proc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        user32.EnumWindows.argtypes = [wnd_enum_proc, ctypes.c_void_p]
+        user32.EnumWindows.restype = ctypes.c_bool
+
+        def _collect(hwnd: int, _lparam: int) -> bool:
+            try:
+                if not user32.IsWindowVisible(hwnd):
+                    return True
+                length = user32.GetWindowTextLengthW(hwnd)
+                if length <= 0:
+                    return True
+                buffer = ctypes.create_unicode_buffer(length + 1)
+                user32.GetWindowTextW(hwnd, buffer, length + 1)
+                if needle in buffer.value.lower():
+                    matches.append(int(hwnd))
+                    return False
+            except Exception:
+                pass
+            return True
+
+        user32.EnumWindows(wnd_enum_proc(_collect), None)
+        return matches[0] if matches else None
+    except Exception:
+        return None
+
+
+def bring_window_to_front(hwnd: int) -> bool:
+    """恢复最小化窗口并尝试置顶到前台。"""
+
+    if sys.platform != "win32" or not hwnd:
+        return False
+    try:
+        user32 = _load_user32()
+        user32.ShowWindow(hwnd, SW_RESTORE)
+        user32.SetForegroundWindow(hwnd)
+        user32.BringWindowToTop(hwnd)
+        return True
+    except Exception:
+        return False
+
+
+def focus_existing_window() -> bool:
+    """第二个实例的窗口兜底：按标题找到主窗口并恢复前置。"""
+
+    hwnd = find_pdf_studio_window()
+    if not hwnd:
+        return False
+    return bring_window_to_front(hwnd)
+
+
+def _window_handle(window: Any) -> int | None:
+    """从 pywebview 窗口（``window.native.Handle``）提取原生 HWND。"""
+
+    if window is None:
+        return None
+    for holder in (getattr(window, "native", None), window):
+        handle = getattr(holder, "Handle", None)
+        if handle is None:
+            continue
+        for method_name in ("ToInt64", "ToInt32"):
+            method = getattr(handle, method_name, None)
+            if callable(method):
+                try:
+                    value = int(method())
+                except Exception:
+                    continue
+                if value:
+                    return value
+        try:
+            value = int(handle)
+        except Exception:
+            continue
+        if value:
+            return value
+    return None
+
+
+class DesktopInstanceSession:
+    """主实例的单实例会话：写登记、校验 token、恢复窗口并让前端打开转发来的 PDF。"""
+
+    def __init__(self, window: Any) -> None:
+        self.window = window
+        self.token = secrets.token_urlsafe(32)
+        self._lock = threading.Lock()
+        self._pending_staged_ids: deque[str] = deque()
+        self._ready = False
+        self._closed = False
+        self._ready_thread: threading.Thread | None = None
+
+    def start(self, port: int) -> None:
+        backend_main.register_desktop_activation(self.token, self.activate)
+        try:
+            write_instance_record(port, self.token)
+        except Exception:
+            backend_main.clear_desktop_activation(self.token)
+            raise
+        self._ready_thread = threading.Thread(
+            target=self._watch_window_ready, name="pdfstudio-window-ready", daemon=True
+        )
+        self._ready_thread.start()
+
+    def _watch_window_ready(self) -> None:
+        wait: Any = None
+        try:
+            events = getattr(self.window, "events", None)
+            event = getattr(events, "_pywebviewready", None)
+            if event is None:
+                event = getattr(events, "loaded", None)
+            wait = getattr(event, "wait", None)
+        except Exception:
+            wait = None
+        if callable(wait):
+            try:
+                wait(30.0)
+            except Exception:
+                pass
+        self.mark_ready()
+
+    def mark_ready(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._ready = True
+        self._flush_pending_staged()
+
+    def activate(self, payload: dict[str, Any] | None = None) -> None:
+        """供 ``/api/desktop/activate`` 调用：恢复并置顶窗口，再转发新 PDF。"""
+
+        payload = payload or {}
+        with self._lock:
+            if self._closed:
+                return
+        self.bring_to_front()
+        staged_id = payload.get("staged_id")
+        if not isinstance(staged_id, str) or not staged_id.strip():
+            return
+        with self._lock:
+            if self._closed:
+                return
+            self._pending_staged_ids.append(staged_id.strip())
+        self._flush_pending_staged()
+
+    def bring_to_front(self) -> None:
+        window = self.window
+        with self._lock:
+            ready = self._ready and not self._closed
+        if window is not None and ready:
+            for method_name in ("restore", "show"):
+                method = getattr(window, method_name, None)
+                if callable(method):
+                    try:
+                        method()
+                    except Exception:
+                        pass
+        hwnd = _window_handle(window) or find_pdf_studio_window()
+        if hwnd:
+            bring_window_to_front(hwnd)
+
+    def _flush_pending_staged(self) -> None:
+        while True:
+            with self._lock:
+                if self._closed or not self._ready or not self._pending_staged_ids:
+                    return
+                staged_id = self._pending_staged_ids[0]
+            if not self._deliver_staged_id(staged_id):
+                return
+            with self._lock:
+                if self._pending_staged_ids and self._pending_staged_ids[0] == staged_id:
+                    self._pending_staged_ids.popleft()
+
+    def _deliver_staged_id(self, staged_id: str) -> bool:
+        window = self.window
+        if window is None:
+            return False
+        script = (
+            "(() => { try {"
+            " if (typeof window.__pdfStudioOpenStagedFile === 'function') {"
+            f" window.__pdfStudioOpenStagedFile({json.dumps(staged_id)}); return true;"
+            " } return false;"
+            " } catch (error) { return false; } })()"
+        )
+        try:
+            result = window.evaluate_js(script)
+        except Exception:
+            return False
+        return result is not False
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            self._pending_staged_ids.clear()
+        backend_main.clear_desktop_activation(self.token)
+        remove_instance_record(pid=os.getpid())
+
+
+def handle_second_instance(
+    files: list[str] | tuple[str, ...] | None,
+    *,
+    timeout: float | None = None,
+) -> int:
+    """第二个实例的完整收尾：转发激活请求 → 窗口兜底恢复 → 以退出码 0 退出。"""
+
+    pdf_path, notes = resolve_startup_pdf(files)
+    for note in notes:
+        _log_startup(note, error=True)
+    forwarded = False
+    focused = False
+    try:
+        forwarded = forward_to_existing_instance(pdf_path, timeout=timeout)
+    except Exception as exc:
+        _log_startup(f"通知已运行实例失败：{exc}", error=True)
+    try:
+        focused = focus_existing_window()
+    except Exception as exc:
+        _log_startup(f"恢复已运行窗口失败：{exc}", error=True)
+    if forwarded:
+        if pdf_path is not None:
+            _log_startup(f"PDF Studio 已在运行，已转发文件：{pdf_path.name}")
+        else:
+            _log_startup("PDF Studio 已在运行，已激活现有窗口。")
+    elif focused:
+        _log_startup("PDF Studio 已在运行，已恢复现有窗口。")
+    else:
+        _log_startup("PDF Studio 已在运行，未启动新的实例。")
+    return 0
 
 
 class LocalServer:
@@ -426,6 +932,16 @@ def _run_desktop_mode(server: LocalServer, args: argparse.Namespace) -> int:
         print("[PDF Studio] 创建桌面窗口失败。", file=sys.stderr, flush=True)
         return 1
     api.bind(window)
+
+    # 仅启用单实例的 Windows 桌面模式登记 token 与 data/instance.json。
+    mutex: SingleInstanceMutex | None = getattr(args, "single_instance_mutex", None)
+    session: DesktopInstanceSession | None = None
+    if mutex is not None:
+        session = DesktopInstanceSession(window)
+        try:
+            session.start(server.port)
+        except Exception as exc:
+            print(f"[PDF Studio] 无法登记单实例状态：{exc}", file=sys.stderr, flush=True)
     try:
         gui = {"win32": "edgechromium", "darwin": "cocoa"}.get(sys.platform)
         webview.start(
@@ -448,7 +964,12 @@ def _run_desktop_mode(server: LocalServer, args: argparse.Namespace) -> int:
             traceback.print_exc()
         return 1
     finally:
+        # 关闭窗口后按顺序：停止本地服务 → 清理 instance.json / 注册 → 释放互斥体。
         server.stop()
+        if session is not None:
+            session.close()
+        if mutex is not None:
+            mutex.release()
     return 0
 
 
@@ -466,18 +987,37 @@ def main(argv: list[str] | None = None) -> int:
     if args.port < 0 or args.port > 65535:
         print("[PDF Studio] --port 必须在 0–65535 之间。", file=sys.stderr)
         return 2
-    # 在启动本地服务之前解析并暂存，确保窗口创建时 URL 已携带 startup_file。
-    args.startup_staged_id = prepare_startup_file(args.files)
+    # Windows 桌面模式：在启动 LocalServer 与 pywebview 之前先抢占内核级单实例互斥体。
+    mutex: SingleInstanceMutex | None = None
+    if single_instance_enabled(args):
+        candidate = SingleInstanceMutex()
+        try:
+            acquired = candidate.acquire()
+        except Exception as exc:
+            print(f"[PDF Studio] 无法创建单实例互斥体：{exc}", file=sys.stderr, flush=True)
+            acquired = True
+            candidate = None
+        if not acquired:
+            # 绝不启动第二个 Uvicorn / 窗口：通知主实例并立即干净退出。
+            return handle_second_instance(args.files)
+        mutex = candidate
     try:
-        server = LocalServer(host=args.host, port=args.port, debug=args.debug)
-        if args.web:
-            return _run_web_mode(server, args)
-        return _run_desktop_mode(server, args)
-    except KeyboardInterrupt:
-        return 130
-    except Exception as exc:
-        print(f"[PDF Studio] 启动失败：{exc}", file=sys.stderr, flush=True)
-        return 1
+        # 在启动本地服务之前解析并暂存，确保窗口创建时 URL 已携带 startup_file。
+        args.startup_staged_id = prepare_startup_file(args.files)
+        args.single_instance_mutex = mutex
+        try:
+            server = LocalServer(host=args.host, port=args.port, debug=args.debug)
+            if args.web:
+                return _run_web_mode(server, args)
+            return _run_desktop_mode(server, args)
+        except KeyboardInterrupt:
+            return 130
+        except Exception as exc:
+            print(f"[PDF Studio] 启动失败：{exc}", file=sys.stderr, flush=True)
+            return 1
+    finally:
+        if mutex is not None:
+            mutex.release()
 
 
 if __name__ == "__main__":

@@ -21,10 +21,10 @@
 
 #define MyAppName "PDF Studio"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.2"
+  #define MyAppVersion "1.0.3"
 #endif
 #ifndef MyAppVersionQuad
-  #define MyAppVersionQuad "1.0.2.0"
+  #define MyAppVersionQuad "1.0.3.0"
 #endif
 #define MyAppExeName "PDFStudio.exe"
 #define MyAppPublisher "Yifan Zhang & Gemini Neon"
@@ -73,6 +73,9 @@ MinVersion=10.0.17763
 CloseApplications=yes
 CloseApplicationsFilter=*.exe,*.dll,*.pyd
 RestartApplications=no
+; 与 app.py 中 Windows 单实例互斥体同名：安装 / 卸载前检测运行中的 PDF Studio 并提示先关闭，
+; 避免文件被占用导致覆盖安装失败。
+AppMutex=Local\PDFStudio_SingleInstance_Mutex
 
 OutputDir=..\dist
 OutputBaseFilename=PDFStudio-Setup-{#MyAppVersion}

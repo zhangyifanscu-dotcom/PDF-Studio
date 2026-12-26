@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import secrets
 import shutil
 import threading
 import uuid
 import webbrowser
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
@@ -51,6 +54,8 @@ app.add_middleware(
 )
 
 config.ensure_dirs()
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -170,6 +175,116 @@ def download_staged(staged_id: str) -> FileResponse:
         path, filename=path.name, media_type=storage.mime_for(path),
         headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
     )
+
+
+# ---------------------------------------------------------------------------
+# 桌面单实例激活：主实例登记本机一次性 token 与窗口激活回调；
+# 第二个实例（通过“打开方式”再次启动）凭 token 唤起主窗口并转发新 PDF。
+# ---------------------------------------------------------------------------
+
+
+_DESKTOP_ACTIVATION_LOCK = threading.Lock()
+_desktop_activation_token: str | None = None
+_desktop_activation_callback: Callable[[dict[str, Any]], Any] | None = None
+
+
+def register_desktop_activation(
+    token: str | None,
+    callback: Callable[[dict[str, Any]], Any] | None = None,
+) -> None:
+    """登记（或替换）当前桌面主实例的校验 token 与激活回调。
+
+    未登记 token 时（如 ``--web`` 调试模式）``/api/desktop/activate`` 一律拒绝。
+    """
+
+    global _desktop_activation_token, _desktop_activation_callback
+    with _DESKTOP_ACTIVATION_LOCK:
+        if isinstance(token, str) and token:
+            _desktop_activation_token = token
+            _desktop_activation_callback = callback
+        else:
+            _desktop_activation_token = None
+            _desktop_activation_callback = None
+
+
+def clear_desktop_activation(token: str | None = None) -> None:
+    """清除激活登记；传入 token 时仅当它仍是当前登记值才清除，避免误清其他实例。"""
+
+    global _desktop_activation_token, _desktop_activation_callback
+    with _DESKTOP_ACTIVATION_LOCK:
+        if token is not None and _desktop_activation_token != token:
+            return
+        _desktop_activation_token = None
+        _desktop_activation_callback = None
+
+
+def _desktop_activation_state() -> tuple[str | None, Callable[[dict[str, Any]], Any] | None]:
+    with _DESKTOP_ACTIVATION_LOCK:
+        return _desktop_activation_token, _desktop_activation_callback
+
+
+class DesktopActivateRequest(BaseModel):
+    token: str = ""
+    pdf_path: str | None = None
+
+
+def _validated_desktop_pdf_path(raw: str | None) -> Path | None:
+    """只接受真实存在且后缀为 .pdf 的本机文件路径；其余情况一律忽略。"""
+
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        text = text[1:-1].strip()
+    if not text or "\x00" in text:
+        return None
+    try:
+        path = Path(text).expanduser()
+        if not path.is_file():
+            return None
+        if path.suffix.lower() not in config.PDF_EXTENSIONS:
+            return None
+        return path.resolve()
+    except (OSError, ValueError):
+        return None
+
+
+@app.post("/api/desktop/activate")
+def desktop_activate(payload: DesktopActivateRequest) -> dict[str, Any]:
+    """唤起已运行的桌面主窗口，并把本次传入的合法 PDF 暂存后转发给前端。"""
+
+    expected, callback = _desktop_activation_state()
+    provided = payload.token if isinstance(payload.token, str) else ""
+    if not expected or not provided or not secrets.compare_digest(provided, expected):
+        raise PDFStudioError("桌面激活令牌无效", code="desktop_activate_forbidden", status_code=403)
+
+    staged: dict[str, Any] | None = None
+    if payload.pdf_path:
+        pdf_path = _validated_desktop_pdf_path(payload.pdf_path)
+        if pdf_path is not None:
+            try:
+                staged = storage.stage_desktop_file(pdf_path)
+            except Exception as exc:
+                logger.warning("无法暂存待激活打开的 PDF：%s", exc)
+                staged = None
+
+    activation: dict[str, Any] = {
+        "staged_id": staged["staged_id"] if staged else None,
+        "name": staged["name"] if staged else None,
+        "file": staged,
+    }
+    if callback is not None:
+        try:
+            callback(activation)
+        except Exception as exc:
+            logger.exception("桌面激活回调执行失败：%s", exc)
+
+    return {
+        "ok": True,
+        "activated": True,
+        "staged_id": activation["staged_id"],
+        "file": staged,
+    }
 
 
 @app.get("/api/engines")

@@ -5189,6 +5189,14 @@
     }
   }
 
+  // 已运行的主窗口收到第二个实例转发来的 PDF（/api/desktop/activate 暂存）时，
+  // 后端会通过 pywebview 的 evaluate_js 调用此全局钩子，在当前阅读器中直接打开。
+  window.__pdfStudioOpenStagedFile = async function openStagedPdfFromActivation(stagedId) {
+    const id = String(stagedId || '').trim();
+    if (!/^[0-9a-f]{32}$/.test(id)) return false;
+    return openStartupStagedPdf(id);
+  };
+
   function trapOnboardingFocus(event) {
     if (event.key !== 'Tab' || !onboardingIsOpen()) return;
     const dialog = byId('onboardingDialog');
