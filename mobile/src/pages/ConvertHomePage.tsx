@@ -16,42 +16,42 @@ const CONVERTERS = [
   {
     key: 'images' as const,
     title: '图片 → PDF',
-    description: '多选 JPG / PNG / WebP / BMP / GIF，排序、透明铺白、A4 或原图尺寸。',
+    description: '排列图片，选择原图尺寸或 A4。',
     icon: Image,
     tone: 'blue',
   },
   {
     key: 'long' as const,
     title: 'PDF → 长图 JPG',
-    description: '单张拼接或逐页导出，超长内容自动优化清晰度与分段。',
+    description: '拼接长图或逐页导出 JPG。',
     icon: FileImage,
     tone: 'teal',
   },
   {
     key: 'word' as const,
     title: 'PDF ⇄ Word',
-    description: 'PDF 生成带页面快照的 DOCX；DOCX 转 PDF 可选局域网电脑端协助。',
+    description: '导出 DOCX，Word 转 PDF 需电脑协助。',
     icon: FileText,
     tone: 'violet',
   },
   {
     key: 'ppt' as const,
     title: 'PDF ⇄ PPT',
-    description: '高保真图片或可编辑文字模式生成 PPTX；PPT 转 PDF 可选局域网转发。',
+    description: '导出 PPTX，PPT 转 PDF 需电脑协助。',
     icon: Presentation,
     tone: 'amber',
   },
   {
     key: 'extract' as const,
     title: '文字提取与 OCR',
-    description: '电子版 PDF 一键取全文；扫描件与图片支持中文 OCR 识别。',
+    description: '提取 PDF 或图片文字。',
     icon: ScanText,
     tone: 'rose',
   },
   {
     key: 'ai' as const,
     title: 'AI 总结与问答',
-    description: '4 套模板、长文分段汇总、带 [第N页] 引用的多轮问答，由你配置的 API 提供。',
+    description: '生成总结，点击页码查看原文。',
     icon: Sparkles,
     tone: 'indigo',
   },
@@ -64,21 +64,21 @@ export default function ConvertHomePage() {
       <section className="convert-hero">
         <div className="convert-hero-copy">
           <span className="eyebrow light"><Sparkles size={14} /> PDF TOOLBOX</span>
-          <h1>一个 App，搞定 PDF 的阅读与转换</h1>
-          <p>阅读、转换、OCR 与 AI 助手一个 App 全部搞定。常用工具都在手边，处理 PDF 更轻松。</p>
+          <h1>文档工具</h1>
+          <p>选择文件开始阅读或转换。</p>
           <div className="convert-hero-actions">
             <button type="button" className="btn btn-white" onClick={() => app.navigate('reader')}><BookOpen size={18} />打开 PDF 阅读</button>
             {app.pdfDoc ? (
-              <button type="button" className="btn btn-glass" onClick={() => app.navigate('long')}><FileImage size={18} />把当前 PDF 转长图</button>
+              <button type="button" className="btn btn-glass" onClick={() => app.navigate('long')}><FileImage size={18} />导出长图</button>
             ) : (
-              <button type="button" className="btn btn-glass" onClick={() => app.navigate('images')}><Image size={18} />从图片合成 PDF</button>
+              <button type="button" className="btn btn-glass" onClick={() => app.navigate('images')}><Image size={18} />图片合 PDF</button>
             )}
           </div>
         </div>
         <div className="convert-hero-badges" aria-hidden="true">
-          <div className="hero-badge-card"><BookOpen size={19} /><span><b>沉浸阅读</b><small>全屏模式 · 一键收起菜单</small></span></div>
+          <div className="hero-badge-card"><BookOpen size={19} /><span><b>沉浸阅读</b><small>全屏与搜索</small></span></div>
           <div className="hero-badge-card"><FileImage size={19} /><span><b>常用转换</b><small>图片 / 长图 / Word / PPT</small></span></div>
-          <div className="hero-badge-card"><Sparkles size={19} /><span><b>AI 助手</b><small>总结与问答，可随时不用</small></span></div>
+          <div className="hero-badge-card"><Sparkles size={19} /><span><b>AI 助手</b><small>总结与问答</small></span></div>
         </div>
       </section>
 

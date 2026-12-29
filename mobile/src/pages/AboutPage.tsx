@@ -108,7 +108,7 @@ export default function AboutPage() {
     setAutoCheck(next);
     try {
       await saveUpdateSettings({ autoCheck: next });
-      app.toast(next ? '已开启启动时自动检查更新（仅查询 GitHub 发布页）' : '已关闭自动检查更新', 'info', 2800);
+      app.toast(next ? '已开启自动检查更新' : '已关闭自动检查更新', 'info', 2800);
     } catch (error) {
       setAutoCheck(!next);
       app.toast(`保存更新设置失败：${errorMessage(error)}`, 'error', 3600);
@@ -127,11 +127,11 @@ export default function AboutPage() {
   const downloadUpdate = async () => {
     if (!result?.asset || installing) return;
     setInstalling(true);
-    app.showBusy('正在下载更新 APK…', '从 GitHub Releases 直接下载，完成后会打开 Android 系统安装界面');
+    app.showBusy('正在下载更新 APK…', '下载后按提示安装。');
     try {
       const outcome = await installUpdateAsset(result.asset);
       if (outcome.mode === 'browser') app.toast('已在新标签页打开 APK 下载链接', 'info', 3000);
-      else app.toast('下载任务已发出；若出现系统安装界面，请按提示确认更新', 'success', 4200);
+      else app.toast('已开始下载，请按提示安装', 'success', 4200);
     } catch (error) {
       app.toast(`下载或启动安装失败：${errorMessage(error)}`, 'error', 5600);
     } finally {
@@ -164,7 +164,7 @@ export default function AboutPage() {
         <img src="./brand/pdf_studio_1024.png" alt="PDF Studio 应用图标" className="about-logo" width={104} height={104} />
         <span className="eyebrow light">PDF STUDIO · ANDROID</span>
         <h1>PDF Studio</h1>
-        <p>全能 PDF 转换与阅读器</p>
+        <p>PDF 阅读与转换</p>
         <div className="about-version-row">
           <Pill tone="blue">v{APP_VERSION}</Pill>
           <Pill tone="teal">Android 版</Pill>
@@ -174,7 +174,7 @@ export default function AboutPage() {
       <section className="about-card card">
         <div className="about-section-head">
           <span className="about-section-icon tone-blue"><UserRound size={21} /></span>
-          <div><span className="eyebrow">THE TEAM</span><h2>作者与创作伙伴</h2></div>
+          <div><span className="eyebrow">THE TEAM</span><h2>作者</h2></div>
         </div>
         <div className="author-list">
           <div className="author-row">
@@ -184,7 +184,7 @@ export default function AboutPage() {
           </div>
           <div className="author-row">
             <span className="author-avatar teal"><Sparkles size={21} /></span>
-            <div><b>Gemini Neon</b><span>联合创作者 · 工程与体验协作</span></div>
+            <div><b>Gemini Neon</b><span>联合创作者</span></div>
             <Pill tone="teal">Co-creator</Pill>
           </div>
         </div>
@@ -193,7 +193,7 @@ export default function AboutPage() {
           <div className="wechat-copy"><span>联系作者 · 微信</span><b>zhangyifan5045</b></div>
           <button type="button" className="btn btn-primary btn-sm" onClick={copyWechat}><ClipboardCopy size={16} />一键复制</button>
         </div>
-        <p className="about-small-note">遇到问题或有建议？欢迎通过微信交流。微信号只会复制到系统剪贴板，应用不会自动添加或发送任何消息。</p>
+        <p className="about-small-note">复制微信号后，在微信中搜索添加。</p>
       </section>
 
       <section className="about-card card">
@@ -201,7 +201,7 @@ export default function AboutPage() {
           <span className="about-section-icon tone-teal"><GraduationCap size={21} /></span>
           <div><span className="eyebrow">GET STARTED</span><h2>4 步入门教程</h2></div>
         </div>
-        <p className="about-section-desc">第一次启动时会自动展示，之后可随时在这里重新查看。</p>
+        <p className="about-section-desc">随时重看常用操作。</p>
         <div className="onboarding-recap">
           {['欢迎与基本介绍', '阅读 / 缩放 / 搜索', '转换与导出', 'AI 总结与更新'].map((label, index) => (
             <span key={label}><b>{index + 1}</b>{label}</span>
@@ -216,12 +216,12 @@ export default function AboutPage() {
           <div><span className="eyebrow">CHECK FOR UPDATES</span><h2>检查更新</h2></div>
           <Pill tone="neutral">v{APP_VERSION}</Pill>
         </div>
-        <p className="about-section-desc">从 GitHub Releases 检查新版 Android 安装包。</p>
+        <p className="about-section-desc">检查 Android 新版本。</p>
         <Toggle
           checked={autoCheck}
           onChange={(value) => void changeAutoCheck(value)}
           label="启动时自动检查更新"
-          hint="默认关闭。开启后仅在启动时检查是否有新版本。"
+          hint="启动时检查新版本。"
           disabled={!settingsLoaded || checking || installing}
         />
         <div className="update-check-row">
@@ -237,12 +237,12 @@ export default function AboutPage() {
         {updateError ? (
           <InlineNotice tone="error" icon={<Info size={18} />}>
             <b>检查更新没有完成</b>
-            <p>{updateError}。请确认手机已联网并可访问 GitHub，稍后再试。</p>
+            <p>{updateError}。请检查网络后重试。</p>
           </InlineNotice>
         ) : null}
 
         {result?.rateLimitedFallback ? (
-          <div className="update-fallback-note"><ShieldCheck size={15} /><span>已通过 GitHub 公开页面获取版本信息。</span></div>
+          <div className="update-fallback-note"><ShieldCheck size={15} /><span>已从 GitHub 获取版本信息。</span></div>
         ) : null}
 
         {result ? (
@@ -262,7 +262,7 @@ export default function AboutPage() {
                   <div><b title={result.asset.name}>{result.asset.name}</b><span>{result.asset.size ? formatBytes(result.asset.size) : 'Android 安装包'}</span></div>
                 </div>
               ) : (
-                <InlineNotice tone="warn" icon={<Info size={17} />}><b>Release 中暂未找到 Android APK 资产</b><p>可以打开发布页查看是否仍在构建或上传。</p></InlineNotice>
+                <InlineNotice tone="warn" icon={<Info size={17} />}><b>暂无 APK</b><p>请稍后查看发布页。</p></InlineNotice>
               )}
               <div className="update-actions">
                 {result.asset ? (
@@ -278,7 +278,7 @@ export default function AboutPage() {
                   <MarkdownView content={result.release.notes} />
                 </details>
               ) : null}
-              <p className="update-install-tip"><Smartphone size={14} /><span>Android 会在下载完成后打开系统安装器，请按提示确认安装。</span></p>
+              <p className="update-install-tip"><Smartphone size={14} /><span>下载后按提示安装。</span></p>
             </div>
           ) : (
             <div className="update-result-card is-uptodate">
@@ -293,7 +293,7 @@ export default function AboutPage() {
 
         <div className="update-repo-row">
           <button type="button" className="text-button" onClick={() => void openGitHub()}><Github size={16} />在 GitHub 查看 PDF Studio<ArrowRight size={15} /></button>
-          <span>在 GitHub 上查看项目与发布说明。</span>
+          <span>查看项目和发布说明。</span>
         </div>
       </section>
 

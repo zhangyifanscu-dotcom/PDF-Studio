@@ -3625,21 +3625,20 @@ code,
 .chat-footnote > span svg { flex: none; margin-top: 2px; }
 .chat-footnote .text-button { min-height: 30px; font-size: 10.2px; }
 
-.ai-explainer { display: flex; gap: 9px; padding: 13px; }
-
-.ai-explainer-icon {
-  flex: none;
-  width: 42px;
-  height: 42px;
-  display: grid;
-  place-items: center;
-  border-radius: 13px;
-  background: var(--teal-soft);
-  color: var(--teal);
+.ai-history-source {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px;
+  color: var(--primary);
 }
-
-.ai-explainer b { font-size: 12.2px; }
-.ai-explainer p { margin: 4px 0 0; color: var(--muted); font-size: 10.7px; line-height: 1.7; }
+.ai-history-source > div { flex: 1; min-width: 0; }
+.ai-history-source b { display: block; color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
+.ai-history-source span { color: var(--muted); font-size: 11px; }
+.ai-history-source .btn { flex: none; }
+.ai-workspace .ai-output, .ai-workspace .ai-panel { scroll-margin-top: 12px; }
+.ai-history-source ~ .ai-panel { scroll-margin-top: 90px; }
 
 .settings-form { display: flex; flex-direction: column; gap: 11px; }
 .form-field { display: flex; flex-direction: column; gap: 5px; }

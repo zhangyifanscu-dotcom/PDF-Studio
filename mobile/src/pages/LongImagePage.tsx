@@ -188,7 +188,7 @@ export default function LongImagePage() {
         status: 'success',
       }).catch(() => undefined);
       app.toast(
-        plan.split ? `已生成 ${artifacts.length} 张分段长图` : '长图已生成，可在下方预览、保存或分享',
+        plan.split ? `已生成 ${artifacts.length} 张分段长图` : '长图已生成',
         'success',
         3300,
       );
@@ -246,7 +246,7 @@ export default function LongImagePage() {
         params: { pages: pageNumbers.length, scale },
         status: 'success',
       }).catch(() => undefined);
-      app.toast(`已生成 ${artifacts.length} 张逐页 JPG，可按页保存或分享`, 'success', 3000);
+      app.toast(`已生成 ${artifacts.length} 张逐页 JPG`, 'success', 3000);
     } catch (error) {
       app.toast(`逐页导出失败：${errorMessage(error)}`, 'error', 6200);
     } finally {
@@ -287,8 +287,8 @@ export default function LongImagePage() {
     <div className="tool-page long-page">
       <PdfSourceCard
         neededLabel="PDF → 长图 JPG"
-        emptyTitle="选择 PDF，导出为长图或逐页图片"
-        emptyDescription="可将多页拼成一张长图，也可逐页导出 JPG；透明图片不受影响，页面按原比例高清渲染。"
+        emptyTitle="选择 PDF 导出图片"
+        emptyDescription="拼接长图或逐页导出 JPG。"
       />
 
       {app.pdfDoc ? (
@@ -301,8 +301,8 @@ export default function LongImagePage() {
               onChange={setMode}
               ariaLabel="图片导出方式"
               options={[
-                { value: 'long', label: '单张长图拼接', icon: <Files size={16} /> },
-                { value: 'pages', label: '逐页图片导出', icon: <ImageIcon size={16} /> },
+                { value: 'long', label: '拼接长图', icon: <Files size={16} /> },
+                { value: 'pages', label: '逐页导出', icon: <ImageIcon size={16} /> },
               ]}
             />
           </div>
@@ -339,7 +339,7 @@ export default function LongImagePage() {
                 checked={separator}
                 onChange={setSeparator}
                 label="显示页间分隔线"
-                hint={gap === 0 ? '页间距为 0 时不会显示分隔线。' : `在相邻两页之间绘制 1–4px 细线（间距 ${gap}px）。`}
+                hint={gap === 0 ? '页间距为 0 时不会显示分隔线。' : `页间距 ${gap} px`}
                 disabled={gap === 0}
               />
               {separator && gap > 0 ? (
@@ -417,13 +417,13 @@ export default function LongImagePage() {
       ) : null}
 
       {mode === 'pages' && outputs.length === 1 ? (
-        <div className="tool-footnote"><CheckCircle2 size={15} /><span>逐页模式只生成选中的页面；如需一张长图，请切换回“单张长图拼接”。</span></div>
+        <div className="tool-footnote"><CheckCircle2 size={15} /><span>仅导出所选页面。</span></div>
       ) : null}
 
       <Modal
         open={preview !== null}
         title={preview?.name || '图片预览'}
-        subtitle={preview ? `${preview.width} × ${preview.height} px · ${formatBytes(preview.bytes.byteLength)} · 可上下滚动查看完整内容` : undefined}
+        subtitle={preview ? `${preview.width} × ${preview.height} px · ${formatBytes(preview.bytes.byteLength)}` : undefined}
         onClose={() => setPreview(null)}
         size="lg"
         footer={preview ? (
@@ -439,7 +439,7 @@ export default function LongImagePage() {
 
       <div className="tool-footnote">
         <Download size={15} />
-        <span>保存位置：Android 手机 <b>Download/PDFStudio/</b>；也可通过系统分享发送到相册、微信或网盘。</span>
+        <span>保存到 Download/PDFStudio/。</span>
       </div>
     </div>
   );

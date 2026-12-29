@@ -5,8 +5,6 @@ import {
   CheckCircle2,
   FileText,
   FileUp,
-  HardDriveDownload,
-  LockKeyhole,
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
@@ -61,7 +59,7 @@ export default function WordPage() {
       app.toast(errorMessage(error), 'warn', 3600);
       return;
     }
-    app.showBusy('正在将 PDF 转换为 Word…', `准备处理 ${pageNumbers.length} 页 · 逐页文字段落 + 页面快照`);
+    app.showBusy('正在将 PDF 转换为 Word…', `准备处理 ${pageNumbers.length} 页`);
     try {
       const blob = await buildDocxFromPdf(app.pdfDoc, pageNumbers, {
         sourceName: app.fileName || 'document.pdf',
@@ -106,13 +104,13 @@ export default function WordPage() {
         <>
           <PdfSourceCard
             neededLabel="PDF → Word"
-            emptyTitle="选择 PDF，生成标准 DOCX"
-            emptyDescription="逐页提取段落文字；默认同时嵌入页面快照，扫描页和复杂排版也能在 Word 中对照查看。"
+            emptyTitle="选择 PDF 生成 DOCX"
+            emptyDescription="逐页提取文字，可附原页快照。"
           />
 
           {app.pdfDoc ? (
             <section className="option-card card">
-              <div className="option-heading"><b>Word 输出设置</b><span>自动生成可编辑文档</span></div>
+              <div className="option-heading"><b>Word 输出设置</b><span>可编辑文字</span></div>
               <div className="option-field">
                 <label htmlFor="word-page-range">页码范围</label>
                 <input
@@ -124,13 +122,13 @@ export default function WordPage() {
                   inputMode="text"
                   autoCapitalize="off"
                 />
-                <p className="field-help">文档共 {app.numPages} 页。每页会生成一个“第 N 页”标题并另起一页。</p>
+                <p className="field-help">文档共 {app.numPages} 页，按原页分页。</p>
               </div>
               <Toggle
                 checked={includeSnapshots}
                 onChange={setIncludeSnapshots}
-                label="嵌入逐页页面快照（推荐）"
-                hint="每页附一张 JPEG 快照；关闭后只生成可编辑文字，文件更小。"
+                label="添加页面快照"
+                hint="关闭后仅保留文字。"
               />
               <div className="feature-trio">
                 <span><CheckCircle2 size={15} />逐页段落文字</span>
@@ -155,27 +153,23 @@ export default function WordPage() {
                 <div><b>{wordResult.name}</b><span>{formatBytes(wordResult.bytes.byteLength)} · {wordResult.pages} 页 · {wordResult.snapshots ? '段落 + 页面快照' : '仅文字段落'}</span></div>
               </div>
               <ArtifactButtons name={wordResult.name} bytes={wordResult.bytes} mime={mimeForName(wordResult.name)} />
-              <p className="result-tip">标准 .docx 可保存到 <b>Download/PDFStudio/</b>，再用 WPS Office / Microsoft Word 打开。版式为流式文档，不会与 PDF 逐像素一致。</p>
+              <p className="result-tip">可用 Word 或 WPS 打开，排版可能与原文不同。</p>
             </section>
           ) : null}
 
-          <InlineNotice tone="info" icon={<HardDriveDownload size={18} />}>
-            <b>需要把 Word 转成 PDF？</b>
-            <p>切换到上方“Word → PDF”。手机暂不支持直接排版 Word 文档；如家里电脑正运行桌面版 PDF Studio，可通过局域网转发。</p>
-          </InlineNotice>
         </>
       ) : (
         <>
           <InlineNotice tone="warn" icon={<ShieldAlert size={19} />}>
             <b>Word → PDF 需要电脑端协助</b>
-            <p>手机暂不支持直接排版 Word 文档。你可以使用下方可选的局域网转发：由同一 Wi-Fi 下你信任的电脑端 PDF Studio 完成转换，再把 PDF 取回手机。</p>
+            <p>文件将发送到指定电脑进行转换。</p>
           </InlineNotice>
           <LanOfficePanel kind="word" open={lanOpen} onOpenChange={setLanOpen} onResult={setLanResult} />
           {lanResult ? (
             <section className="result-card card success">
               <div className="result-head">
                 <span className="result-icon"><CheckCircle2 size={24} /></span>
-                <div><span className="eyebrow">RETURNED FROM PC</span><b>电脑端转换完成，PDF 已取回</b></div>
+                <div><span className="eyebrow">RETURNED FROM PC</span><b>PDF 已生成</b></div>
               </div>
               <div className="result-file-row">
                 <span className="file-badge pdf">PDF</span>
@@ -194,10 +188,8 @@ export default function WordPage() {
                 </button>
                 <ArtifactButtons name={lanResult.name} bytes={lanResult.bytes} mime="application/pdf" />
               </div>
-              <p className="result-tip">也可以在阅读器中继续做长图、Word 或 OCR 等处理。</p>
             </section>
           ) : null}
-          <div className="lan-footnote"><LockKeyhole size={14} /><span>不填写地址时，不会使用局域网转发功能。</span></div>
         </>
       )}
     </div>

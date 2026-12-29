@@ -34,35 +34,35 @@
   const PAGE_META = {
     reader: {
       title: 'PDF 阅读器',
-      subtitle: '离线高清渲染 · 阅读、搜索与快捷转换一步到位',
+      subtitle: '阅读、搜索与快捷转换',
     },
     word: {
       title: 'Word 互转',
-      subtitle: 'Word 与 PDF 双向转换，保留内容，随时编辑',
+      subtitle: 'Word 与 PDF 双向转换',
     },
     ppt: {
       title: 'PPT 互转',
-      subtitle: '演示文稿与 PDF 双向转换，高保真与可编辑任选',
+      subtitle: 'PPT 与 PDF 双向转换',
     },
     images: {
       title: '图片合 PDF',
-      subtitle: '多张图片按顺序合成 PDF，自动排版，支持多种格式',
+      subtitle: '按图片顺序生成 PDF',
     },
     long: {
       title: 'PDF 转长图',
-      subtitle: '把 PDF 拼接为高清长图，或逐页打包 ZIP',
+      subtitle: '拼接长图或逐页导出',
     },
     ocr: {
       title: 'OCR 识别',
-      subtitle: '本地离线 RapidOCR · 扫描 PDF 与图片转可搜索文本 / 双层 PDF',
+      subtitle: '提取扫描件和图片中的文字',
     },
     history: {
       title: '转换记录',
-      subtitle: '本机转换记录，随时重新下载或定位输出文件',
+      subtitle: '下载或定位输出文件',
     },
     about: {
       title: '关于软件',
-      subtitle: '作者信息、联系方式、入门教程与软件更新',
+      subtitle: '教程、更新与联系方式',
     },
   };
 
@@ -485,7 +485,7 @@
       if (dpi) parts.push(`DPI ${dpi}`);
     } else if (operation === 'ocr-export') {
       parts.push((result.format || 'txt').toUpperCase());
-      parts.push('RapidOCR 本地识别');
+      parts.push('OCR 识别');
       if (result.avg_confidence != null) parts.push(`平均置信度 ${Math.round(Number(result.avg_confidence) * 1000) / 10}%`);
     } else if (operation === 'ocr-searchable-pdf') {
       if (result.page_count) parts.push(`${result.page_count} 页`);
@@ -780,7 +780,7 @@
   function renderRoute(section, container, help, adjective) {
     if (!container || !help) return;
     if (!section) {
-      help.textContent = '正在读取本机引擎状态…';
+      help.textContent = '正在检测…';
       help.classList.remove('is-warning');
       return;
     }
@@ -808,10 +808,10 @@
       help.textContent = `未检测到可用引擎，请安装 Microsoft Office、WPS 或 LibreOffice 后重试（${adjective}）。`;
       help.classList.add('is-warning');
     } else if (available.length === 1) {
-      help.textContent = `将优先使用 ${available[0].name}${available[0].kind === 'com' ? '（COM 原生转换）' : '（headless 回退）'}。`;
+      help.textContent = `使用 ${available[0].name} 转换。`;
       help.classList.remove('is-warning');
     } else {
-      help.textContent = `将优先使用 ${available[0].name}；若转换失败，自动回退至 ${available.slice(1).map((engine) => engine.name).join(' / ')}。`;
+      help.textContent = `优先使用 ${available[0].name}，失败后尝试 ${available.slice(1).map((engine) => engine.name).join(' / ')}。`;
       help.classList.remove('is-warning');
     }
   }
@@ -826,13 +826,13 @@
     const note = byId('engineNote');
     button.classList.add('is-spinning');
     note.classList.remove('is-error');
-    note.textContent = '正在检测本机 Word / PPT 转换能力…';
+    note.textContent = '正在检测办公软件…';
     try {
       const data = await api('/api/engines');
       state.engines = data;
       renderEngines();
       renderEngineRoutes();
-      if (manual) toast('已重新检测本机办公引擎', 'success', 2400);
+      if (manual) toast('检测完成', 'success', 2400);
     } catch (error) {
       note.textContent = `引擎检测失败：${error.message}`;
       note.classList.add('is-error');
@@ -896,7 +896,7 @@
     byId('readerDocName').textContent = reader.doc.filename;
     byId('readerDocName').title = reader.doc.filename;
     byId('readerDocStats').textContent = `${total} 页 · ${formatBytes(reader.doc.size_bytes)} · ${Math.round(reader.doc.width)} × ${Math.round(reader.doc.height)} pt`;
-    byId('readerEngineHint').textContent = `PyMuPDF 离线渲染引擎 · 第 ${reader.page} / ${total} 页${reader.rotation ? ` · 旋转 ${reader.rotation}°` : ''}`;
+    byId('readerEngineHint').textContent = `第 ${reader.page} / ${total} 页${reader.rotation ? ` · 旋转 ${reader.rotation}°` : ''}`;
   }
 
   function updateThumbActive(scrollIntoView = false) {
@@ -961,7 +961,7 @@
     const list = byId('outlineList');
     const toc = Array.isArray(reader.doc.toc) ? reader.doc.toc : [];
     if (!toc.length) {
-      list.innerHTML = sideEmptyMarkup('list', '这份文档没有内置目录大纲。可以切换到“缩略图”按页浏览。');
+      list.innerHTML = sideEmptyMarkup('list', '暂无目录，可用缩略图浏览。');
       return;
     }
     list.innerHTML = toc.map((entry, index) => {
@@ -1210,7 +1210,7 @@
       toast('请选择 PDF 文件（.pdf）', 'warn', 3200);
       return false;
     }
-    if (!skipBusy) setBusy(true, '正在打开 PDF', '正在载入文档并准备离线渲染引擎…');
+    if (!skipBusy) setBusy(true, '正在打开 PDF', '正在载入文档…');
     try {
       const formData = new FormData();
       formData.append('file', file, file.name);
@@ -1373,14 +1373,14 @@
       endpoint = '/api/convert/pdf-to-ppt';
       formData.append('mode', 'visual');
       title = '正在将 PDF 转换为 PPT';
-      text = '正在高清渲染每一页并生成高保真幻灯片，请稍候…';
+      text = '正在生成幻灯片…';
     } else {
       endpoint = '/api/convert/pdf-to-long-image';
       formData.append('dpi', '150');
       formData.append('mode', 'long');
       formData.append('oversize_strategy', 'downscale');
       title = '正在生成 PDF 长图';
-      text = '正在高清渲染并拼接页面，超长时会自动启用保护策略…';
+      text = '正在拼接页面…';
     }
     setBusy(true, title, text);
     try {
@@ -1542,11 +1542,11 @@
       extensions: ['doc', 'docx'],
       label: 'Word 文档',
       uploadTitle: '选择 Word 文档',
-      uploadHint: '拖入文件，或点击选择 .doc / .docx 文件',
+      uploadHint: '支持 DOC、DOCX',
       dropTitle: '拖拽 Word 文档到这里',
-      dropSub: '支持 .doc、.docx，单个文件最大 300 MB',
+      dropSub: '单个文件最大 300 MB',
       settingsTitle: '转换设置',
-      settingsHint: '使用本机 Office 引擎，兼容中文路径',
+      settingsHint: '自动选择可用的办公软件',
       buttonLabel: '开始转换为 PDF',
       dropIcon: 'word',
       fileIcon: 'word',
@@ -1556,11 +1556,11 @@
       extensions: ['pdf'],
       label: 'PDF 文档',
       uploadTitle: '选择 PDF 文档',
-      uploadHint: '拖入文件，或点击选择 .pdf 文件',
+      uploadHint: '支持 PDF',
       dropTitle: '拖拽 PDF 到这里',
-      dropSub: '支持 .pdf，单个文件最大 300 MB',
+      dropSub: '单个文件最大 300 MB',
       settingsTitle: '转换设置',
-      settingsHint: '指定页码范围，还原为可编辑 Word 文档',
+      settingsHint: '选择要转换的页码',
       buttonLabel: '开始转换为 Word',
       dropIcon: 'reader',
       fileIcon: 'reader',
@@ -1636,12 +1636,12 @@
     formData.append('file', current.file, current.file.name);
     let endpoint = '/api/convert/word-to-pdf';
     let busyTitle = '正在将 Word 转换为 PDF';
-    let busyText = '正在调用本机办公引擎，首次启动可能需要 10–30 秒，请勿关闭窗口…';
+    let busyText = '正在启动办公软件，请勿关闭窗口…';
     if (dir === 'pdf2word') {
       endpoint = '/api/convert/pdf-to-word';
       formData.append('page_range', byId('wordPageRange').value.trim());
       busyTitle = '正在将 PDF 转换为 Word';
-      busyText = '正在识别文字、段落与表格并生成 DOCX，页数较多时需要一些时间…';
+      busyText = '正在生成 DOCX…';
     }
     const button = byId('wordConvertBtn');
     byId('wordResult').innerHTML = '';
@@ -1703,11 +1703,11 @@
       extensions: ['ppt', 'pptx'],
       label: 'PowerPoint 演示文稿',
       uploadTitle: '选择 PowerPoint 演示文稿',
-      uploadHint: '拖入文件，或点击选择 .ppt / .pptx 文件',
+      uploadHint: '支持 PPT、PPTX',
       dropTitle: '拖拽 PPT 文件到这里',
-      dropSub: '支持 .ppt、.pptx，单个文件最大 300 MB',
+      dropSub: '单个文件最大 300 MB',
       settingsTitle: '转换设置',
-      settingsHint: '使用本机 Office 引擎，兼容中文路径',
+      settingsHint: '自动选择可用的办公软件',
       buttonLabel: '开始转换为 PDF',
       dropIcon: 'slides',
       fileIcon: 'slides',
@@ -1717,11 +1717,11 @@
       extensions: ['pdf'],
       label: 'PDF 文档',
       uploadTitle: '选择 PDF 文档',
-      uploadHint: '拖入文件，或点击选择 .pdf 文件',
+      uploadHint: '支持 PDF',
       dropTitle: '拖拽 PDF 到这里',
-      dropSub: '支持 .pdf，单个文件最大 300 MB',
+      dropSub: '单个文件最大 300 MB',
       settingsTitle: '转换设置',
-      settingsHint: '选择高保真或可编辑模式，生成 PPTX 演示文稿',
+      settingsHint: '选择幻灯片模式',
       buttonLabel: '开始转换为 PPT',
       dropIcon: 'reader',
       fileIcon: 'reader',
@@ -1800,7 +1800,7 @@
     formData.append('file', current.file, current.file.name);
     let endpoint = '/api/convert/ppt-to-pdf';
     let busyTitle = '正在将 PPT 转换为 PDF';
-    let busyText = '正在调用本机办公引擎，首次启动可能需要 10–30 秒，请勿关闭窗口…';
+    let busyText = '正在启动办公软件，请勿关闭窗口…';
     if (dir === 'pdf2ppt') {
       endpoint = '/api/convert/pdf-to-ppt';
       const modeInput = $('input[name="pptMode"]:checked');
@@ -1809,8 +1809,8 @@
       formData.append('page_range', byId('pptPageRange').value.trim());
       busyTitle = mode === 'visual' ? '正在生成高保真 PPT' : '正在重建可编辑 PPT';
       busyText = mode === 'visual'
-        ? '正在高清渲染每一页并精确匹配幻灯片比例，请稍候…'
-        : '正在提取文本块、字号、颜色与图片并重建为 PowerPoint 对象…';
+        ? '正在生成图片幻灯片…'
+        : '正在生成可编辑幻灯片…';
     }
     const button = byId('pptConvertBtn');
     byId('pptResult').innerHTML = '';
@@ -2289,7 +2289,7 @@
       ${mediaHtml}
       <div class="preview-file-row">
         <span class="preview-file-icon ${isZip ? 'is-zip' : ''}">${icon(isZip ? 'file' : 'image')}</span>
-        <div><b>${escapeHtml(result.name)}</b><small>${formatBytes(result.size_bytes)} · 已保存到本地输出目录</small></div>
+        <div><b>${escapeHtml(result.name)}</b><small>${formatBytes(result.size_bytes)} · 已保存到输出目录</small></div>
       </div>
       <div class="preview-stats">${stats.map((text) => `<span class="stat-pill">${escapeHtml(text)}</span>`).join('')}</div>
       ${noticeHtml}
@@ -2360,8 +2360,8 @@
       true,
       mode === 'pages' ? '正在导出逐页 JPG' : '正在生成长图',
       mode === 'pages'
-        ? '正在高清渲染每一页并打包 ZIP，页数较多时需要一些时间…'
-        : '正在高清渲染并拼接页面，超长时会按所选策略自动保护…'
+        ? '正在逐页导出并打包…'
+        : '正在拼接页面…'
     );
     try {
       const result = await api('/api/convert/pdf-to-long-image', { method: 'POST', body: formData });
@@ -2479,7 +2479,7 @@
       setHidden(empty, false);
       setHistoryEmptyState({
         title: '还没有转换记录',
-        text: '完成第一次转换后，输出文件与参数会出现在这里，随时可以再次下载或打开所在文件夹。',
+        text: '转换后可在这里下载文件或打开文件夹。',
         action: 'reader',
         label: '去开始第一次转换',
         iconName: 'sparkles',
@@ -2492,7 +2492,7 @@
       setHidden(empty, false);
       setHistoryEmptyState({
         title: '该类型还没有记录',
-        text: '切换回“全部类型”查看其他转换记录，或去完成一次新的转换。',
+        text: '切换到“全部类型”查看其他记录。',
         action: 'reset',
         label: '查看全部记录',
         iconName: 'history',
@@ -2545,7 +2545,7 @@
   async function deleteHistoryRecord(itemId, button) {
     const item = state.history.items.find((entry) => entry.id === itemId);
     if (!item) return;
-    const confirmed = window.confirm('仅移除这条转换记录，不会删除已经生成的输出文件。\n\n确定移除吗？');
+    const confirmed = window.confirm('移除这条记录？输出文件将保留。');
     if (!confirmed) return;
     if (button) button.disabled = true;
     try {
@@ -3037,7 +3037,7 @@
     const presetCards = presets.map((preset) => `
       <button type="button" class="ai-preset-card${preset.id === draft.preset ? ' active' : ''}" data-ai-preset="${escapeAttr(preset.id)}" title="${escapeAttr(preset.description || preset.name)}">
         <span class="ai-preset-dot">${escapeHtml(String(preset.name || 'AI').slice(0, 1))}</span>
-        <span class="ai-preset-copy"><b>${escapeHtml(preset.name)}</b><small>${escapeHtml(preset.requires_api_key ? preset.default_model : '本地 · 无需 Key')}</small></span>
+        <span class="ai-preset-copy"><b>${escapeHtml(preset.name)}</b><small>${escapeHtml(preset.requires_api_key ? preset.default_model : '无需 Key')}</small></span>
       </button>`).join('');
     const bodyHtml = `
       <form class="ai-settings-form" id="aiSettingsForm" autocomplete="off">
@@ -3056,7 +3056,7 @@
               <input class="input" id="aiSettingApiKey" type="password" autocomplete="new-password" placeholder="输入新的 API Key">
               <button class="ai-key-clear-btn hidden" id="aiClearKeyBtn" type="button">清除密钥</button>
             </div>
-            <p class="ai-settings-hint" id="aiKeyHint">API Key 只保存在本机，不会回显到界面；留空则保留已保存的密钥。</p>
+            <p class="ai-settings-hint" id="aiKeyHint">留空保留原密钥。</p>
           </div>
           <div class="ai-settings-field">
             <label for="aiSettingModel">模型名称</label>
@@ -3073,15 +3073,15 @@
             </div>
           </div>
           <div class="ai-settings-field">
-            <span class="settings-label">本地隐私</span>
+            <span class="settings-label">文字识别</span>
             <label class="ai-toggle-row" for="aiSettingAutoOcr">
               <input type="checkbox" id="aiSettingAutoOcr" ${settings.auto_ocr_for_scan ? 'checked' : ''}>
-              <span class="ai-toggle-copy"><b>扫描件自动 OCR</b><small>总结或问答遇到扫描 PDF 时先用本地 RapidOCR 提取文字</small></span>
+              <span class="ai-toggle-copy"><b>扫描件自动 OCR</b><small>总结或提问前先识别扫描件文字</small></span>
             </label>
           </div>
         </div>
         <div class="ai-test-result hidden" id="aiTestResult" role="status" aria-live="polite"></div>
-        <p class="ai-settings-hint">DeepSeek / Qwen / GLM / Kimi / OpenAI 预设使用对应的 OpenAI 兼容地址；本地 Ollama 预设默认无需 API Key。保存后密钥写入本机 data/ai_settings.json，不会返回给页面。</p>
+        <p class="ai-settings-hint">总结和提问时，相关文本会发送给所选服务商。</p>
       </form>`;
     const actionsHtml = `
       <button class="btn btn-ghost" id="aiTestBtn" type="button">${icon('send')}<span>测试连接</span></button>
@@ -3124,20 +3124,20 @@
       if (draft.clearKey) {
         keyStatus.textContent = '保存时将清除已保存的密钥';
         keyStatus.classList.add('is-empty');
-        keyHint.textContent = '保存后会删除本机保存的 API Key，直到输入并保存新的密钥。';
+        keyHint.textContent = '保存后将删除原密钥。';
         clearKeyBtn.textContent = '撤销清除';
       } else if (hasNewKey) {
         keyStatus.textContent = '将保存新的 API Key';
-        keyHint.textContent = '新密钥仅在保存后写入本机；输入框不会回显已保存的旧密钥。';
+        keyHint.textContent = '保存后替换原密钥。';
         clearKeyBtn.textContent = '清除密钥';
       } else if (savedHasKey) {
         keyStatus.textContent = `已保存（${savedMask}）`;
-        keyHint.textContent = '留空保持不变。只有输入新值才会替换；点击“清除密钥”可在保存时删除旧密钥。';
+        keyHint.textContent = '留空保留原密钥。';
         clearKeyBtn.textContent = '清除密钥';
       } else {
         keyStatus.textContent = '尚未配置';
         keyStatus.classList.add('is-empty');
-        keyHint.textContent = '远程服务通常需要一个 API Key；本地 Ollama 或本机兼容服务可以留空。API Key 不会回显到界面。';
+        keyHint.textContent = '按服务商要求填写，Ollama 默认可留空。';
         clearKeyBtn.textContent = '清除密钥';
       }
     }
@@ -3234,9 +3234,9 @@
      阅读器 AI 助手
      ------------------------------------------------------------------------ */
 
-  const AI_SUMMARY_PLACEHOLDER = '选择风格与页码范围，点击“开始总结”。<br>长文档会自动按页分段提炼，再汇总为完整总结。';
-  const AI_CHAT_PLACEHOLDER = '围绕当前 PDF 提问。<br>长文档会按问题相关性选取页码片段并附上摘要，回答中的 [第N页] 可点击跳转。';
-  const AI_OCR_PLACEHOLDER = '选择识别范围后开始。结果可复制、导出 TXT / Markdown / Word，或一键生成可搜索双层 PDF。';
+  const AI_SUMMARY_PLACEHOLDER = '选择风格和页码，点击“开始总结”。';
+  const AI_CHAT_PLACEHOLDER = '输入问题，点击回答中的 [第N页] 查看原文。';
+  const AI_OCR_PLACEHOLDER = '选择当前页或全文，识别后可复制或导出。';
 
   function setAiDrawer(open) {
     const next = Boolean(open);
@@ -3423,7 +3423,7 @@
       setAiStatus(
         'aiSummaryStatus',
         'success',
-        `${restored ? '已恢复本机历史总结' : '已加载历史总结'}${ai.summary.updatedAt ? ` · ${formatDate(ai.summary.updatedAt)}` : ''}`,
+        `${restored ? '已恢复历史总结' : '已加载历史总结'}${ai.summary.updatedAt ? ` · ${formatDate(ai.summary.updatedAt)}` : ''}`,
       );
     } else {
       ai.summary = { content: '', mode: 'summary', modeLabel: '核心速览', busy: false, controller: null, meta: null, error: '', pageRange: '', updatedAt: '' };
@@ -3490,7 +3490,7 @@
     if (!list) return;
     const items = Array.isArray(state.ai.sessions) ? state.ai.sessions : [];
     if (!items.length) {
-      list.innerHTML = '<div class="ai-placeholder compact">还没有历史会话。打开 PDF 后生成总结或提问，会自动保存在本机，重启软件后仍可恢复。</div>';
+      list.innerHTML = '<div class="ai-placeholder compact">生成总结或提问后，会话会自动保存。</div>';
       return;
     }
     const currentKey = currentAiSessionKey();
@@ -3530,7 +3530,7 @@
       if (key !== currentAiSessionKey()) {
         toast(`已加载「${session.doc_name || '历史文档'}」的 AI 记录；当前文档不同，新的提问将基于当前 PDF`, 'info', 4800);
       } else {
-        toast('已加载本机历史会话', 'success', 2400);
+        toast('已加载历史会话', 'success', 2400);
       }
       renderAiHistoryList();
     } catch (error) {
@@ -3589,13 +3589,13 @@
   async function deleteAiSessionByKey(key) {
     const item = (state.ai.sessions || []).find((entry) => entry.session_key === key);
     const label = (item && item.doc_name) || key;
-    if (!window.confirm(`确定删除「${label}」的本机 AI 历史会话吗？\n\n删除后无法恢复，原始 PDF 与已导出的文件不受影响。`)) return;
+    if (!window.confirm(`确定删除「${label}」的会话吗？删除后无法恢复。`)) return;
     try {
       await api(`/api/ai/sessions/${encodeURIComponent(key)}`, { method: 'DELETE' });
       state.ai.sessions = (state.ai.sessions || []).filter((entry) => entry.session_key !== key);
       if (key === currentAiSessionKey()) resetAiSummaryAndChatState();
       renderAiHistoryList();
-      toast('已删除本机 AI 历史会话', 'info', 2400);
+      toast('会话已删除', 'info', 2400);
       loadAiSessions(false);
     } catch (error) {
       toast(error.message || '删除历史会话失败', 'error', 4400);
@@ -4020,7 +4020,7 @@
     byId('aiOcrFullBtn').disabled = true;
     setHidden(byId('aiOcrResultActions'), true);
     byId('aiOcrResult').innerHTML = `<div class="ai-placeholder compact">${scope === 'current' ? `正在识别第 ${state.reader.page} 页…` : '正在识别整份 PDF，页数较多时需要一些时间…'}</div>`;
-    setAiStatus('aiOcrStatus', 'loading', scope === 'current' ? `正在准备识别第 ${state.reader.page} 页…` : '正在分析文档页数并准备本地 OCR…');
+    setAiStatus('aiOcrStatus', 'loading', scope === 'current' ? `正在准备识别第 ${state.reader.page} 页…` : '正在准备 OCR…');
     const formData = new FormData();
     formData.append('doc_id', doc.doc_id);
     formData.append('page_range', scope === 'current' ? String(state.reader.page) : '');
@@ -4052,7 +4052,7 @@
         ? receivedJob.confidence.avg_confidence_percent
         : Math.round((Number(receivedJob.confidence?.avg_confidence) || 0) * 1000) / 10;
       setAiStatus('aiOcrStatus', 'success', `识别完成 · ${receivedJob.page_count} 页 · 平均置信度 ${confidence}%`);
-      toast(`本地 OCR 完成，共识别 ${receivedJob.page_count} 页`, 'success', 3000);
+      toast(`OCR 完成，共识别 ${receivedJob.page_count} 页`, 'success', 3000);
     } catch (error) {
       if (ai.ocr.controller !== controller) return;
       if (error && error.name === 'AbortError') {
@@ -4226,11 +4226,11 @@
       tab.setAttribute('aria-selected', active ? 'true' : 'false');
     });
     if (target === 'searchable') {
-      byId('ocrModeHintTitle').textContent = '生成可搜索双层 PDF：保留外观 + 隐藏文字层';
-      byId('ocrModeHintText').textContent = '识别完成后自动生成 PDF：原始扫描页完整保留，在识别框位置写入不可见文字层；输出可在阅读器中搜索中文 / 英文、复制文字并下载。';
+      byId('ocrModeHintTitle').textContent = '生成可搜索双层 PDF';
+      byId('ocrModeHintText').textContent = '保留原版式，支持搜索与复制。';
     } else {
-      byId('ocrModeHintTitle').textContent = '提取文字：可预览、复制与导出';
-      byId('ocrModeHintText').textContent = '识别完成后按页显示文本与置信度；可复制全部或单页文本，导出 TXT / Markdown / Word，并记入转换记录。也可在结果中继续生成双层 PDF。';
+      byId('ocrModeHintTitle').textContent = '按页预览文字';
+      byId('ocrModeHintText').textContent = '可复制、导出或生成可搜索双层 PDF。';
     }
     updateOcrRunButton();
   }
@@ -4367,7 +4367,7 @@
     resetOcrResults();
     byId('ocrRunBtn').disabled = true;
     byId('ocrRunLabel').textContent = mode === 'searchable' ? '正在识别并生成双层 PDF…' : '正在识别文字…';
-    setOcrProgress(true, '正在准备本地 OCR', '正在载入页面并初始化 RapidOCR（首次识别会自动加载模型）…', 4);
+    setOcrProgress(true, '正在准备 OCR', '正在载入页面…', 4);
     let receivedJob = null;
     let streamedPages = 0;
     let totalPages = files.length;
@@ -4396,7 +4396,7 @@
       renderOcrResult(receivedJob);
       setOcrProgress(true, '识别完成', `共识别 ${receivedJob.page_count} 页，平均置信度 ${receivedJob.confidence?.avg_confidence_percent ?? '—'}%`, 100);
       if (mode === 'searchable') {
-        setOcrProgress(true, '正在生成可搜索双层 PDF', '正在嵌入不可见中英文文字层并优化字体体积，请稍候…', 96);
+        setOcrProgress(true, '正在生成可搜索双层 PDF', '正在写入文字层…', 96);
         await generateSearchablePdf(receivedJob.job_id, { modal: false });
       } else {
         toast(`OCR 识别完成，共 ${receivedJob.page_count} 页`, 'success', 3200);

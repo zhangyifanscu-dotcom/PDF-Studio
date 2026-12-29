@@ -49,6 +49,11 @@ export interface PdfSource {
   mime?: string;
 }
 
+interface OpenPdfOptions {
+  goReader?: boolean;
+  initialPage?: number;
+}
+
 export interface AppContextValue {
   page: PageKey;
   navHint: string | null;
@@ -69,7 +74,7 @@ export interface AppContextValue {
   numPages: number;
   pdfLoading: boolean;
   pdfError: string | null;
-  openPdf: (source: PdfSource, options?: { goReader?: boolean }) => Promise<boolean>;
+  openPdf: (source: PdfSource, options?: OpenPdfOptions) => Promise<boolean>;
   getAllTexts: (pages?: number[], onProgress?: (done: number, total: number, page: number) => void) => Promise<ExtractedPage[]>;
   applyTextOverrides: (pages: ExtractedPage[]) => void;
   hasTextOverride: (page: number) => boolean;
@@ -94,16 +99,16 @@ export function useApp(): AppContextValue {
 }
 
 export const PAGE_META: Record<PageKey, { title: string; subtitle: string }> = {
-  reader: { title: 'PDF 阅读器', subtitle: '高清渲染 · 全屏专注 · 搜索与快捷转换' },
-  convert: { title: '转换工作台', subtitle: '图片合 PDF · 长图 · Word / PPT · 常用转换工具' },
-  images: { title: '图片合成 PDF', subtitle: 'JPG / PNG / WebP / BMP / GIF · 透明自动铺白' },
-  word: { title: 'Word 互转', subtitle: 'PDF → Word 生成；Word → PDF 可选用局域网电脑端' },
-  ppt: { title: 'PPT 演示文稿', subtitle: '高保真图片或可编辑文本 · 生成标准 PPTX' },
-  long: { title: 'PDF 转长图', subtitle: '超长文档自动优化 · 清晰度与分段保护' },
-  extract: { title: '文字提取与 OCR', subtitle: '电子版直接提取 · 扫描件与图片支持 OCR 识别' },
-  ai: { title: 'AI 文档助手', subtitle: '4 套总结模板 · 长文分段汇总 · 带页码引用的多轮问答' },
-  history: { title: '转换记录', subtitle: '最近任务与导出记录 · 仅保存在本机' },
-  about: { title: '关于软件', subtitle: '作者信息 · 入门教程 · 检查更新' },
+  reader: { title: 'PDF 阅读器', subtitle: '全屏阅读与搜索' },
+  convert: { title: '转换工作台', subtitle: '选择转换工具' },
+  images: { title: '图片合成 PDF', subtitle: '排列图片，设置纸张尺寸' },
+  word: { title: 'Word 互转', subtitle: 'PDF 与 Word 互转' },
+  ppt: { title: 'PPT 演示文稿', subtitle: '图片或可编辑文字' },
+  long: { title: 'PDF 转长图', subtitle: '拼接长图或逐页导出' },
+  extract: { title: '文字提取与 OCR', subtitle: '提取 PDF 或图片文字' },
+  ai: { title: 'AI 文档助手', subtitle: '总结与问答' },
+  history: { title: '转换记录', subtitle: '最近任务与导出' },
+  about: { title: '关于软件', subtitle: '教程与更新' },
 };
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -125,6 +130,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [onboardingFirstRun, setOnboardingFirstRun] = useState(false);
 
   const pdfDocRef = useRef<PDFDocumentProxy | null>(null);
+  const openRequestRef = useRef(0);
   const pageCacheRef = useRef<Map<number, string>>(new Map());
   const overrideRef = useRef<Map<number, string>>(new Map());
   const toastIdRef = useRef(0);
@@ -166,8 +172,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!toastState) return;
     const onKey = () => setToastState(null);
-    window.addEventListener('click', onKey, { once: true });
-    return () => window.removeEventListener('click', onKey);
+    // 在捕获阶段关闭旧提示，避免触发新提示的点击冒泡到 window 后将其立即关闭。
+    window.addEventListener('click', onKey, { once: true, capture: true });
+    return () => window.removeEventListener('click', onKey, true);
   }, [toastState]);
 
   const completeOnboarding = useCallback(() => {
@@ -225,12 +232,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const openPdf = useCallback(
-    async (source: PdfSource, options: { goReader?: boolean } = {}): Promise<boolean> => {
+    async (source: PdfSource, options: OpenPdfOptions = {}): Promise<boolean> => {
       if (!source.bytes?.byteLength) {
         setPdfError('PDF 文件为空，请重新选择。');
         toast('PDF 文件为空', 'error');
         return false;
       }
+      const request = ++openRequestRef.current;
       setPdfLoading(true);
       setPdfError(null);
       let nextDoc: PDFDocumentProxy | null = null;
@@ -240,6 +248,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
           fingerprintBytes(source.bytes),
         ]);
         nextDoc = loadedDoc;
+        if (request !== openRequestRef.current) {
+          await destroyPdfDocument(nextDoc);
+          return false;
+        }
         const previous = pdfDocRef.current;
         pdfDocRef.current = nextDoc;
         pageCacheRef.current.clear();
@@ -249,8 +261,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setFileName(source.name);
         setFileSize(source.bytes.byteLength);
         setDocFingerprint(fingerprint || null);
-        setReaderPageState(1);
-        if (previous) await destroyPdfDocument(previous);
+        const initialPage = options.initialPage ?? 1;
+        setReaderPageState(Number.isFinite(initialPage) ? clamp(Math.round(initialPage), 1, nextDoc.numPages) : 1);
+        if (previous) void destroyPdfDocument(previous);
         if (options.goReader !== false) {
           setPage('reader');
           setDrawerOpen(false);
@@ -258,17 +271,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return true;
       } catch (error) {
         if (nextDoc) await destroyPdfDocument(nextDoc);
+        if (request !== openRequestRef.current) return false;
         const raw = errorMessage(error);
         const message = /password/i.test(raw)
-          ? '这个 PDF 受密码保护，当前版本暂不支持输入密码。请先在电脑端解除密码后再打开。'
+          ? '请先解除 PDF 密码保护。'
           : /invalid pdf/i.test(raw)
-            ? '文件不是有效的 PDF，或已经损坏，无法打开。'
+            ? 'PDF 格式无效或文件已损坏。'
             : `打开 PDF 失败：${raw}`;
         setPdfError(message);
         toast(message, 'error', 5200);
         return false;
       } finally {
-        setPdfLoading(false);
+        if (request === openRequestRef.current) setPdfLoading(false);
       }
     },
     [toast],
@@ -371,6 +385,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
           } finally {
             page.cleanup();
           }
+          if (doc !== pdfDocRef.current) throw new Error('文档已切换');
           pageCacheRef.current.set(pageNumber, text);
         }
         result.push({ page: pageNumber, text });

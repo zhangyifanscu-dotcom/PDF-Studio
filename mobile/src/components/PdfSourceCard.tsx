@@ -5,9 +5,9 @@ import { formatBytes } from '../lib/utils';
 import { Spinner } from './ui';
 
 export function PdfSourceCard({
-  emptyTitle = '先选择一份 PDF',
-  emptyDescription = '文件只在本机打开，不会上传到服务器。',
-  neededLabel = '这份功能需要 PDF 文档',
+  emptyTitle = '选择 PDF',
+  emptyDescription,
+  neededLabel = 'PDF 文档',
 }: {
   emptyTitle?: string;
   emptyDescription?: string;
@@ -24,7 +24,7 @@ export function PdfSourceCard({
         <div className="pdf-source-empty-copy">
           <span className="eyebrow">{neededLabel}</span>
           <b>{emptyTitle}</b>
-          <p>{emptyDescription}</p>
+          {emptyDescription ? <p>{emptyDescription}</p> : null}
         </div>
         <button type="button" className="btn btn-primary" onClick={pick} disabled={loading}>
           {loading ? <Spinner size={17} /> : <FolderOpen size={18} />}
@@ -40,7 +40,7 @@ export function PdfSourceCard({
       <span className="file-badge pdf">PDF</span>
       <div className="pdf-source-copy">
         <b title={app.fileName || '未命名.pdf'}>{app.fileName || '未命名.pdf'}</b>
-        <span>{app.numPages} 页 · {formatBytes(app.fileSize)} · 已在本机加载</span>
+        <span>{app.numPages} 页 · {formatBytes(app.fileSize)}</span>
       </div>
       <button type="button" className="btn btn-soft btn-sm" onClick={pick} disabled={loading}>
         {loading ? <Spinner size={15} /> : <FolderOpen size={15} />}

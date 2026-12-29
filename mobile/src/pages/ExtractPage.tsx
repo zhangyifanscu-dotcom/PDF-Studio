@@ -9,16 +9,14 @@ import {
   FileType2,
   FolderOpen,
   ImagePlus,
-  Languages,
   ScanLine,
   ScanText,
-  ShieldCheck,
   Sparkles,
   Trash2,
 } from 'lucide-react';
 import { useApp } from '../state';
 import { PdfSourceCard } from '../components/PdfSourceCard';
-import { InlineNotice, Segmented } from '../components/ui';
+import { Segmented } from '../components/ui';
 import { pickLocalFiles, copyToClipboard, isAndroidNative, recognizeImageOffline, saveToDevice } from '../lib/native';
 import { combinedRotation, renderPageToBlob, type ExtractedPage } from '../lib/pdfEngine';
 import { IMAGE_INPUT_ACCEPT, isSupportedImageName, prepareImage } from '../lib/imagePdf';
@@ -130,7 +128,7 @@ export default function ExtractPage() {
       setMeta({ ocr: false, fromImages: false, title: app.fileName || 'document.pdf', unitLabel: '页', sourceNames: [app.fileName || 'document.pdf'] });
       setSourceMode('pdf');
       const chars = pages.reduce((sum, page) => sum + page.text.length, 0);
-      app.toast(chars ? `已提取 ${pages.length} 页，共 ${chars.toLocaleString()} 个字符` : '没有提取到文字层，这份 PDF 可能是扫描版，请运行“OCR 识别”', chars ? 'success' : 'warn', 4200);
+      app.toast(chars ? `已提取 ${pages.length} 页，共 ${chars.toLocaleString()} 个字符` : '未提取到文字，请尝试 OCR', chars ? 'success' : 'warn', 4200);
       safeAddHistory({
         operation: 'pdf-to-text',
         label: 'PDF 文字提取',
@@ -194,7 +192,7 @@ export default function ExtractPage() {
       setSourceMode('pdf');
       app.applyTextOverrides(pages);
       const chars = pages.reduce((sum, page) => sum + page.text.length, 0);
-      app.toast(`OCR 完成：${pages.length} 页，共 ${chars.toLocaleString()} 个字符。已用于搜索与 AI 总结。`, 'success', 4200);
+      app.toast(`OCR 完成：${pages.length} 页，共 ${chars.toLocaleString()} 个字符。`, 'success', 4200);
       safeAddHistory({
         operation: 'pdf-ocr',
         label: 'PDF OCR 识别',
@@ -299,7 +297,7 @@ export default function ExtractPage() {
     const base = meta.fromImages ? '图片OCR结果' : stripExtension(meta.title || 'document');
     let name: string;
     let bytes: Uint8Array;
-   app.showBusy(`正在导出 ${kind.toUpperCase()}…`, '在本地生成文件');
+   app.showBusy(`正在导出 ${kind.toUpperCase()}…`, '正在生成文件…');
     try {
       if (kind === 'txt') {
         name = `${base}-${meta.ocr ? 'OCR识别' : '提取文字'}.txt`;
@@ -337,11 +335,6 @@ export default function ExtractPage() {
 
   return (
     <div className="tool-page extract-page">
-      <InlineNotice tone="info" icon={<Languages size={18} />}>
-        <b>扫描件也能提取文字</b>
-        <p>电子版 PDF 可直接读取文本层；扫描版 PDF 与手机图片可使用 OCR 识别中文和英文。识别结果可能有少量误识，请核对重要内容。</p>
-      </InlineNotice>
-
       <Segmented<SourceMode>
         value={sourceMode}
         onChange={setSourceMode}
@@ -355,13 +348,13 @@ export default function ExtractPage() {
       {sourceMode === 'pdf' ? (
         <>
           <PdfSourceCard
-            neededLabel="PDF 文本 · 电子版提取 / 扫描版 OCR"
-            emptyTitle="选择 PDF，提取全文或运行 OCR"
-            emptyDescription="先尝试“提取文本”；如果页面是扫描图片、提取不到文字，再运行“OCR 识别”。"
+            neededLabel="PDF 文档"
+            emptyTitle="选择 PDF 提取文字"
+            emptyDescription="扫描件请使用 OCR。"
           />
           {app.pdfDoc ? (
             <section className="option-card card">
-              <div className="option-heading"><b>选择处理方式</b><span>共 {app.numPages} 页 · 选择适合这份文档的方式</span></div>
+              <div className="option-heading"><b>选择处理方式</b><span>共 {app.numPages} 页</span></div>
               <div className="option-field">
                 <label htmlFor="extract-page-range">页码范围</label>
                 <input
@@ -375,13 +368,13 @@ export default function ExtractPage() {
               </div>
               <div className="extract-action-grid">
                 <button type="button" className="btn btn-primary btn-block" onClick={extractText}>
-                  <FileText size={18} />直接提取文本层
+                  <FileText size={18} />提取文本
                 </button>
                 <button type="button" className="btn btn-teal btn-block" onClick={ocrPdf}>
                   <ScanText size={18} />OCR 识别扫描件
                 </button>
               </div>
-              <p className="option-note"><b>直接提取：</b>速度快、准确度高，适合带文字层的 PDF。<b>OCR 识别：</b>逐页渲染后识别，适合扫描件；完成后会自动用于阅读器全文搜索与 AI 总结。</p>
+              <p className="option-note">提取不到文字时请尝试 OCR。</p>
             </section>
           ) : null}
         </>
@@ -396,7 +389,7 @@ export default function ExtractPage() {
               <button type="button" className="upload-zone compact" onClick={chooseImages}>
                 <span className="upload-icon"><ScanLine size={28} /></span>
                 <b>选择图片进行 OCR 识别</b>
-                <p>支持 JPG / PNG / WebP / BMP / GIF（首帧），可多选。透明区域会铺白后识别。</p>
+                <p>可多选 JPG、PNG、WebP、BMP、GIF（首帧）。</p>
                 <span className="upload-button-look"><FolderOpen size={17} />从手机选择图片</span>
               </button>
             ) : (
@@ -442,22 +435,21 @@ export default function ExtractPage() {
             <button type="button" className="btn btn-soft btn-sm" onClick={() => exportFile('md')}><FileType2 size={16} />导出 .md</button>
             <button type="button" className="btn btn-soft btn-sm" onClick={() => exportFile('docx')}><FileText size={16} />导出 .docx</button>
           </div>
-          <p className="extract-export-hint"><Download size={14} />导出文件会保存到手机的 <b>Download/PDFStudio/</b> 目录；可随时回来复制或再次导出。</p>
+          <p className="extract-export-hint"><Download size={14} />保存到 Download/PDFStudio/。</p>
           <div className="extracted-pages">
             {results.map((page) => (
               <article className="extracted-page" key={`${meta.fromImages ? 'img' : 'pdf'}-${page.page}`}>
                 <h3>{meta.fromImages ? `第 ${page.page} 张${meta.sourceNames[page.page - 1] ? ` · ${meta.sourceNames[page.page - 1]}` : ''}` : `第 ${page.page} 页`}</h3>
-                {page.text.trim() ? <pre>{page.text}</pre> : <p className="extracted-empty">没有识别到文字。可尝试更清晰的图片或裁剪后再识别。</p>}
+                {page.text.trim() ? <pre>{page.text}</pre> : <p className="extracted-empty">未识别到文字，请尝试更清晰的图片。</p>}
               </article>
             ))}
           </div>
           {meta.ocr && !meta.fromImages ? (
-            <p className="extract-ai-hint"><Sparkles size={14} />OCR 文本已写入当前文档，现在可直接到“AI 文档助手”做总结与问答，或在阅读器中搜索。</p>
+            <p className="extract-ai-hint"><Sparkles size={14} />识别结果可用于搜索和 AI 问答。</p>
           ) : null}
         </section>
       ) : null}
 
-      <div className="tool-footnote"><ShieldCheck size={15} /><span>复制与导出都在本机完成；本页面不会把图片或识别结果发送到网络。</span></div>
     </div>
   );
 }

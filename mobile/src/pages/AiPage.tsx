@@ -17,13 +17,13 @@ import {
   Save,
   Send,
   Settings,
-  ShieldCheck,
   Sparkles,
   Square,
   Trash2,
   TriangleAlert,
 } from 'lucide-react';
 import { useApp } from '../state';
+import { usePdfPicker } from '../hooks/usePdfPicker';
 import { PdfSourceCard } from '../components/PdfSourceCard';
 import { MarkdownView } from '../components/MarkdownView';
 import { InlineNotice, Modal, Pill, Spinner } from '../components/ui';
@@ -38,7 +38,6 @@ import {
   runSummary,
   validateAiSettings,
   type AiSettings,
-  type ChatMessage,
 } from '../lib/ai';
 import type { ExtractedPage } from '../lib/pdfEngine';
 import { copyToClipboard, saveToDevice } from '../lib/native';
@@ -47,6 +46,9 @@ import { errorMessage, resolveExportFilename, stripExtension } from '../lib/util
 import { loadAiSettings, safeAddHistory, saveAiSettings } from '../lib/storage';
 import {
   AI_HISTORY_MAX_SESSIONS,
+  MAX_CACHED_PDF_BYTES,
+  getCachedSessionPdf,
+  saveCachedSessionPdf,
   deleteAiSession,
   getAiSession,
   listAiSessions,
@@ -188,6 +190,14 @@ export default function AiPage() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historySessions, setHistorySessions] = useState<AiSessionListItem[]>([]);
+  const [viewedSession, setViewedSession] = useState<AiStoredSession | null>(null);
+  const { pick, picking } = usePdfPicker(false);
+  const pendingRestore = useRef<AiStoredSession | null>(null);
+  const historyRequest = useRef(0);
+  const [restoring, setRestoring] = useState(false);
+  const summaryPanel = useRef<HTMLElement>(null);
+  const chatPanel = useRef<HTMLElement>(null);
+  const [scrollTarget, setScrollTarget] = useState<AiStoredSession | null>(null);
 
   // 以 ref 保存最新值，确保异步流式回复结束后保存的总是完整内容。
   const summaryTextRef = useRef('');
@@ -235,6 +245,7 @@ export default function AiPage() {
 
   useEffect(() => {
     return () => {
+      historyRequest.current += 1;
       summaryAbortRef.current?.abort();
       chatAbortRef.current?.abort();
     };
@@ -242,18 +253,12 @@ export default function AiPage() {
 
   // 打开文档或在 OCR 后回到本页时，重新读取当前文本（包含离线 OCR 覆盖）。
   useEffect(() => {
-    sessionGenerationRef.current += 1;
-    summaryAbortRef.current?.abort();
-    chatAbortRef.current?.abort();
-    setSummaryRunning(false);
-    setChatRunning(false);
-    setSummaryTextNow('');
-    setSummaryStatus('');
-    setSummaryChunks(0);
-    summaryMetaRef.current = null;
-    setChatsNow([]);
-    setQuestion('');
-    setChatStatus('');
+    historyRequest.current += 1;
+    setRestoring(false);
+    setViewedSession(null);
+    setScrollTarget(null);
+    setOutputName('');
+    resetSession();
     setHasOcrText(false);
     setTextPages(null);
     if (!pdfDoc) {
@@ -284,35 +289,28 @@ export default function AiPage() {
     };
   }, [getAllTexts, hasTextOverride, pdfDoc, app.toast]);
 
-  // 打开同一份 PDF（含重启应用后重新打开）时，自动按文档指纹恢复总结与多轮问答历史。
+  // 缓存恢复交给文档切换后的这一次 effect，避免重置工作区后重复读取和提示。
   useEffect(() => {
     const fingerprint = app.docFingerprint;
+    const pending = pendingRestore.current;
+    pendingRestore.current = null;
+    if (pending && pending.sessionKey === fingerprint) {
+      applyHistorySession(pending);
+      setScrollTarget(pending);
+      app.toast('已恢复原文档与会话', 'success', 2400);
+      return;
+    }
     if (!fingerprint) return;
     const generation = sessionGenerationRef.current;
+    const request = historyRequest.current;
     let cancelled = false;
     getAiSession(fingerprint)
       .then((session) => {
-        if (cancelled || !session) return;
+        if (cancelled || !session || request !== historyRequest.current) return;
         if (generation !== sessionGenerationRef.current) return;
         if (docIdentityRef.current.fingerprint !== fingerprint) return;
-        const rawSummary = session.summary;
-        if (rawSummary && rawSummary.content.trim()) {
-          const mode = normalizeSummaryModeId(rawSummary.mode);
-          summaryModeRef.current = mode;
-          summaryMetaRef.current = (rawSummary.meta || null) as SummaryMeta | null;
-          setSummaryMode(mode);
-          setSummaryTextNow(rawSummary.content);
-          const chunks = Number((rawSummary.meta as SummaryMeta | undefined)?.chunks);
-          setSummaryChunks(Number.isFinite(chunks) ? chunks : 0);
-          setSummaryStatus(`已恢复本机历史 · ${formatSessionTime(rawSummary.updatedAt)}`);
-        }
-        if (session.chats.length) {
-          setChatsNow(session.chats.map((item) => ({ role: item.role, content: item.content })));
-          setChatStatus('');
-        }
-        if ((rawSummary && rawSummary.content.trim()) || session.chats.length) {
-          app.toast('已恢复本机 AI 历史会话', 'info', 2400);
-        }
+        applyHistorySession(session);
+        app.toast('已恢复历史会话', 'info', 2400);
       })
       .catch((error) => {
         console.warn('读取 AI 历史会话失败：', errorMessage(error));
@@ -327,7 +325,20 @@ export default function AiPage() {
     if (node) node.scrollTop = node.scrollHeight;
   }, [chats, chatRunning]);
 
-  const hasText = Boolean(textPages?.some((page) => page.text.trim()));
+  useEffect(() => {
+    if (!scrollTarget || historyOpen) return;
+    const frame = requestAnimationFrame(() => {
+      const section = scrollTarget.summary?.content.trim() ? summaryPanel.current : chatPanel.current;
+      const output = section?.querySelector('.ai-output');
+      if (output) output.scrollTop = 0;
+      const target = viewedSession ? section : output ?? section;
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setScrollTarget(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [scrollTarget, historyOpen, viewedSession]);
+
+  const hasText = !viewedSession && !restoring && Boolean(textPages?.some((page) => page.text.trim()));
   const textChars = useMemo(() => (textPages || []).reduce((sum, page) => sum + page.text.length, 0), [textPages]);
   const currentMode = getSummaryMode(summaryMode);
   const preset = settings ? getAiPreset(settings.preset) : null;
@@ -338,7 +349,12 @@ export default function AiPage() {
   const saveRecordSafely = async (record: AiStoredSession | null) => {
     if (!record) return;
     try {
-      await saveAiSession(record);
+      await saveAiSession({ ...record, lastPage: app.readerPage });
+      if (pdfDoc && app.fileSize <= MAX_CACHED_PDF_BYTES) {
+        void pdfDoc.getData()
+          .then((bytes) => saveCachedSessionPdf(record.sessionKey, bytes, true))
+          .catch(() => undefined);
+      }
     } catch (error) {
       // 自动静默保存失败不影响正常对话与总结。
       console.warn('自动保存 AI 历史会话失败：', errorMessage(error));
@@ -361,12 +377,25 @@ export default function AiPage() {
     void refreshHistorySessions();
   };
 
-  const applyHistorySession = (session: AiStoredSession) => {
+  function resetSession() {
     sessionGenerationRef.current += 1;
     summaryAbortRef.current?.abort();
     chatAbortRef.current?.abort();
     setSummaryRunning(false);
     setChatRunning(false);
+    summaryModeRef.current = 'summary';
+    summaryMetaRef.current = null;
+    setSummaryMode('summary');
+    setSummaryTextNow('');
+    setSummaryChunks(0);
+    setSummaryStatus('');
+    setChatsNow([]);
+    setChatStatus('');
+    setQuestion('');
+  }
+
+  function applyHistorySession(session: AiStoredSession) {
+    resetSession();
     const rawSummary = session.summary;
     if (rawSummary && rawSummary.content.trim()) {
       const mode = normalizeSummaryModeId(rawSummary.mode);
@@ -376,67 +405,68 @@ export default function AiPage() {
       setSummaryTextNow(rawSummary.content);
       const chunks = Number((rawSummary.meta as SummaryMeta | undefined)?.chunks);
       setSummaryChunks(Number.isFinite(chunks) ? chunks : 0);
-      setSummaryStatus(`已加载本机历史 · ${formatSessionTime(rawSummary.updatedAt)}`);
-    } else {
-      summaryModeRef.current = 'summary';
-      summaryMetaRef.current = null;
-      setSummaryMode('summary');
-      setSummaryTextNow('');
-      setSummaryChunks(0);
-      setSummaryStatus('');
+      setSummaryStatus(`历史总结 · ${formatSessionTime(rawSummary.updatedAt)}`);
     }
     setChatsNow(session.chats.map((item) => ({ role: item.role, content: item.content })));
-    setChatStatus('');
-    setQuestion('');
-  };
+  }
 
   const loadHistorySession = async (sessionKey: string) => {
-    if (!pdfDoc) {
-      app.toast('请先打开 PDF 后再加载历史会话', 'warn', 3200);
-      return;
-    }
+    if (restoring || app.pdfLoading) return;
+    const request = ++historyRequest.current;
+    setRestoring(true);
     try {
       const session = await getAiSession(sessionKey);
+      if (request !== historyRequest.current) return;
       if (!session) {
         app.toast('未找到该历史会话', 'warn', 2600);
         return;
       }
-      applyHistorySession(session);
       setHistoryOpen(false);
-      if (sessionKey !== docIdentityRef.current.fingerprint) {
-        app.toast('已加载往期文档的 AI 记录；新的提问将基于当前 PDF', 'info', 3800);
+      setOutputName('');
+      if (pdfDoc && sessionKey === app.docFingerprint) {
+        setViewedSession(null);
+        if (session.lastPage) app.setReaderPage(session.lastPage);
+        app.toast('已加载历史会话', 'success', 2400);
       } else {
-        app.toast('已加载本机历史会话', 'success', 2400);
+        const bytes = await getCachedSessionPdf(sessionKey);
+        if (request !== historyRequest.current) return;
+        if (bytes) {
+          pendingRestore.current = session;
+          const opened = await app.openPdf(
+            { name: session.docName, bytes },
+            { goReader: false, initialPage: session.lastPage },
+          );
+          if (opened || request !== historyRequest.current) return;
+          pendingRestore.current = null;
+        }
+        setViewedSession(session);
       }
+      applyHistorySession(session);
+      setScrollTarget(session);
     } catch (error) {
-      app.toast(`加载历史会话失败：${errorMessage(error)}`, 'error', 3600);
+      if (request === historyRequest.current) app.toast(`加载历史会话失败：${errorMessage(error)}`, 'error', 3600);
+    } finally {
+      if (request === historyRequest.current) setRestoring(false);
     }
+  };
+
+  const handleCitation = (page: number) => {
+    if (pdfDoc && !viewedSession) app.jumpToReaderPage(page);
+    else app.toast('请先打开对应 PDF 后再跳转页码', 'warn');
   };
 
   const deleteHistorySession = async (sessionKey: string) => {
     const item = historySessions.find((entry) => entry.sessionKey === sessionKey);
-    if (!window.confirm(`删除「${item?.docName || '该文档'}」的本机 AI 历史会话？原始 PDF 与导出文件不受影响。`)) return;
+    if (!window.confirm(`删除「${item?.docName || '该文档'}」的会话和缓存？原文件保留。`)) return;
     try {
       await deleteAiSession(sessionKey);
       setHistorySessions((current) => current.filter((entry) => entry.sessionKey !== sessionKey));
-      if (sessionKey === docIdentityRef.current.fingerprint) {
-        sessionGenerationRef.current += 1;
-        summaryAbortRef.current?.abort();
-        chatAbortRef.current?.abort();
-        setSummaryRunning(false);
-        setChatRunning(false);
-        summaryMetaRef.current = null;
-        summaryModeRef.current = 'summary';
-        chatsRef.current = [];
-        setSummaryMode('summary');
-        setSummaryTextNow('');
-        setSummaryChunks(0);
-        setSummaryStatus('');
-        setChatsNow([]);
-        setChatStatus('');
-        setQuestion('');
+      if (sessionKey === (viewedSession?.sessionKey ?? docIdentityRef.current.fingerprint)) {
+        resetSession();
+        setViewedSession(null);
+        setScrollTarget(null);
       }
-      app.toast('已删除本机 AI 历史会话', 'info', 2400);
+      app.toast('会话已删除', 'info', 2400);
     } catch (error) {
       app.toast(`删除历史会话失败：${errorMessage(error)}`, 'error', 3600);
     }
@@ -479,7 +509,7 @@ export default function AiPage() {
       await saveAiSettings(normalized);
       setSettings(normalized);
       setSettingsOpen(false);
-      app.toast('AI 设置已保存到本机', 'success', 2600);
+      app.toast('AI 设置已保存', 'success', 2600);
     } catch (error) {
       setSettingsError(`保存设置失败：${errorMessage(error)}`);
     } finally {
@@ -507,7 +537,7 @@ export default function AiPage() {
 
   const startSummary = async () => {
     if (!hasText || !textPages) {
-      app.toast('当前 PDF 没有可总结的文本。请先到“文字提取与 OCR”运行 OCR 识别。', 'warn', 4600);
+      app.toast('未找到文字，请先运行 OCR。', 'warn', 4600);
       return;
     }
     if (summaryRunning || chatRunning) return;
@@ -531,12 +561,14 @@ export default function AiPage() {
         settings,
         modeId,
         onDelta: (_delta, fullText) => {
+          if (generation !== sessionGenerationRef.current) return;
           finalText = fullText;
           setSummaryTextNow(fullText);
         },
-        onStatus: setSummaryStatus,
+        onStatus: (status) => { if (generation === sessionGenerationRef.current) setSummaryStatus(status); },
         signal: controller.signal,
       });
+      if (generation !== sessionGenerationRef.current) return;
       finalText = result.text;
       const meta: SummaryMeta = {
         chunks: result.chunks,
@@ -547,7 +579,7 @@ export default function AiPage() {
       summaryMetaRef.current = meta;
       setSummaryTextNow(result.text);
       setSummaryChunks(result.chunks);
-      setSummaryStatus(result.chunks > 1 ? `已完成 · 长文档 ${result.chunks} 段分段提炼并汇总` : '已完成 · 单段总结');
+      setSummaryStatus(result.chunks > 1 ? `已汇总 ${result.chunks} 段` : '总结完成');
       app.toast(`${modeInfo.label}总结已生成`, 'success', 2600);
       safeAddHistory({
         operation: 'ai-summary',
@@ -569,9 +601,10 @@ export default function AiPage() {
         }));
       }
     } catch (error) {
+      if (generation !== sessionGenerationRef.current) return;
       if (error instanceof DOMException && error.name === 'AbortError') {
         if (!finalText) setSummaryStatus('已停止生成');
-        else setSummaryStatus('已停止生成 · 已保留已输出内容');
+        else setSummaryStatus('已停止，已保留生成内容');
       } else {
         const message = errorMessage(error);
         setSummaryStatus(`生成失败：${message}`);
@@ -588,8 +621,10 @@ export default function AiPage() {
         }));
       }
     } finally {
-      setSummaryRunning(false);
-      summaryAbortRef.current = null;
+      if (generation === sessionGenerationRef.current) {
+        setSummaryRunning(false);
+        summaryAbortRef.current = null;
+      }
     }
   };
 
@@ -601,7 +636,7 @@ export default function AiPage() {
     const clean = question.trim();
     if (!clean) return;
     if (!hasText || !textPages) {
-      app.toast('当前 PDF 没有可用于问答的文本。请先到“文字提取与 OCR”运行 OCR 识别。', 'warn', 4600);
+      app.toast('未找到文字，请先运行 OCR。', 'warn', 4600);
       return;
     }
     if (chatRunning || summaryRunning) return;
@@ -626,6 +661,7 @@ export default function AiPage() {
         settings,
         summary: summaryText || undefined,
         onDelta: (_delta, fullText) => {
+          if (generation !== sessionGenerationRef.current) return;
           finalText = fullText;
           updateChatsNow((current) => {
             const next = [...current];
@@ -638,9 +674,10 @@ export default function AiPage() {
             return next;
           });
         },
-        onStatus: setChatStatus,
+        onStatus: (status) => { if (generation === sessionGenerationRef.current) setChatStatus(status); },
         signal: controller.signal,
       });
+      if (generation !== sessionGenerationRef.current) return;
       finalText = answer;
       updateChatsNow((current) => {
         const next = [...current];
@@ -654,6 +691,7 @@ export default function AiPage() {
       });
       setChatStatus('');
     } catch (error) {
+      if (generation !== sessionGenerationRef.current) return;
       if (error instanceof DOMException && error.name === 'AbortError') {
         const kept = finalText || '（已停止生成）';
         updateChatsNow((current) => {
@@ -683,8 +721,10 @@ export default function AiPage() {
         app.toast(message, 'error', 5200);
       }
     } finally {
-      setChatRunning(false);
-      chatAbortRef.current = null;
+      if (generation === sessionGenerationRef.current) {
+        setChatRunning(false);
+        chatAbortRef.current = null;
+      }
       // 每轮问答回复结束后自动静默保存完整多轮记录。
       if (capturedDoc.fingerprint
         && generation === sessionGenerationRef.current
@@ -713,30 +753,41 @@ export default function AiPage() {
     if (!summaryText.trim()) return;
     try {
       await copyToClipboard(summaryText);
-      app.toast('已复制总结到系统剪贴板', 'success', 2400);
+      app.toast('已复制总结', 'success', 2400);
     } catch (error) {
       app.toast(`复制失败：${errorMessage(error)}`, 'error', 3600);
     }
   };
 
+  const copyChat = async () => {
+    const text = chats.map((item) => `${item.role === 'user' ? '问' : '答'}：${item.content}`).join('\n\n');
+    try {
+      await copyToClipboard(text);
+      app.toast('已复制问答', 'success');
+    } catch (error) {
+      app.toast(`复制失败：${errorMessage(error)}`, 'error');
+    }
+  };
+
   const exportNotes = async () => {
     if (!hasExportable) return;
+    const documentName = viewedSession?.docName || app.fileName || 'document.pdf';
     const markdown = buildAiMarkdown({
-      documentName: app.fileName || 'document.pdf',
+      documentName,
       currentVersion: APP_VERSION,
       summaries: summaryText.trim() ? [{ title: `${currentMode.label} · 文档总结`, modeLabel: currentMode.label, content: summaryText }] : [],
       chats: chatPairs,
     });
-    const name = resolveExportFilename(outputName, `${stripExtension(app.fileName || 'document')}-AI笔记`, 'md');
+    const name = resolveExportFilename(outputName, `${stripExtension(documentName)}-AI笔记`, 'md');
     const bytes = new TextEncoder().encode(markdown);
-    app.showBusy('正在导出 AI 笔记…', `保存 Markdown 到 Download/PDFStudio/（不包含 API Key）`);
+    app.showBusy('正在导出 AI 笔记…', `正在保存 Markdown…`);
     try {
       const saved = await saveToDevice(name, bytes, 'text/markdown');
       app.toast(`已导出 ${name} → ${saved.locationLabel}`, 'success', 3600);
       safeAddHistory({
         operation: 'ai-export',
         label: 'AI 文档笔记导出',
-        sourceNames: [app.fileName || 'document.pdf'],
+        sourceNames: [documentName],
         outputNames: [name],
         outputCount: 1,
         sizeBytes: bytes.byteLength,
@@ -759,38 +810,41 @@ export default function AiPage() {
           <b>{settings ? getAiPreset(settings.preset).name : '正在读取 AI 设置…'}</b>
           <span>
             {settings ? (
-              <>{settings.model || '未设置模型'} · {missingKey ? '尚未填写 API Key' : 'OpenAI 兼容协议 · 本机保存设置'}</>
+              <>{settings.model || '未设置模型'}{missingKey ? ' · 未填写 API Key' : ''}</>
             ) : '请稍候'}
           </span>
         </div>
         <div className="ai-provider-actions">
-          <button type="button" className="btn btn-soft btn-sm" onClick={openHistory} title={`历史会话（最多保留 ${AI_HISTORY_MAX_SESSIONS} 份）`}><History size={15} />历史会话</button>
+          <button type="button" className="btn btn-soft btn-sm" onClick={openHistory} disabled={restoring || app.pdfLoading} title={`历史会话（最多保留 ${AI_HISTORY_MAX_SESSIONS} 份）`}><History size={15} />历史会话</button>
           <button type="button" className="btn btn-soft btn-sm" onClick={openSettings} disabled={!settings}><Settings size={16} />AI 设置</button>
         </div>
       </section>
 
-      {missingKey ? (
+      {missingKey && !viewedSession ? (
         <InlineNotice tone="warn" icon={<KeyRound size={18} />}>
-          <b>还差一步：填写自己的 API Key</b>
-          <p>PDF Studio 不内置任何共享 Key。请点右上角“AI 设置”选择 DeepSeek / 通义千问 / 智谱 / Kimi / OpenAI 或自定义兼容接口。<button type="button" className="text-button inline-link" onClick={openSettings}>去配置</button></p>
+          <b>请先填写 API Key</b>
+          <p>在 AI 设置中选择服务商。<button type="button" className="text-button inline-link" onClick={openSettings}>去配置</button></p>
         </InlineNotice>
       ) : null}
 
-      <PdfSourceCard
-        neededLabel="AI 文档助手 · 由你配置的模型提供"
-        emptyTitle="选择 PDF，开始总结与问答"
-        emptyDescription="AI 只读取当前 PDF 的文本（或你运行 OCR 后写入的文本）。只有点击“生成总结 / 提问”后，才会把必要片段发送给你配置的 API。"
-      />
+      {!viewedSession && !restoring ? (
+        <PdfSourceCard
+          neededLabel="文档助手"
+          emptyTitle="选择 PDF，开始总结与问答"
+          emptyDescription="也可从历史会话继续。"
+        />
+      ) : null}
+      {restoring ? <div className="panel-loading"><Spinner size={20} />正在恢复会话…</div> : null}
 
-      {pdfDoc ? (
+      {pdfDoc && !viewedSession ? (
         <section className="ai-doc-status card">
           <span className="file-badge pdf">PDF</span>
           <div className="ai-doc-status-copy">
-            <b>{loadingText ? `正在读取第 ${textProgress.done}/${textProgress.total} 页文本…` : `${app.fileName || '当前 PDF'} · ${app.numPages} 页`}</b>
+            <b>{loadingText ? `正在读取文字…` : `${app.fileName || '当前 PDF'} · ${app.numPages} 页`}</b>
             <span>
               {loadingText
-                ? '正在读取 PDF 文本…'
-                : `${textChars.toLocaleString()} 个字符 · ${hasOcrText ? '已合并 OCR 文本' : '来自 PDF 文本层'}`}
+                ? `第 ${textProgress.done}/${textProgress.total} 页`
+                : `${textChars.toLocaleString()} 个字符`}
               {!loadingText && hasOcrText ? <Pill tone="teal">OCR 已写入</Pill> : null}
             </span>
           </div>
@@ -798,158 +852,162 @@ export default function AiPage() {
         </section>
       ) : null}
 
-      {pdfDoc && !loadingText && !hasText ? (
+      {pdfDoc && !viewedSession && !restoring && !loadingText && !hasText ? (
         <InlineNotice tone="warn" icon={<TriangleAlert size={18} />}>
-          <b>没有读到可用文本，AI 暂时无法总结</b>
-          <p>这份 PDF 可能是扫描版。请先到“文字提取与 OCR”运行 OCR 识别；识别结果会自动写入当前文档并用于这里。 <button type="button" className="text-button inline-link" onClick={() => app.navigate('extract')}>去运行 OCR 识别</button></p>
+          <b>未找到可用文字</b>
+          <p>扫描件请先识别文字。<button type="button" className="text-button inline-link" onClick={() => app.navigate('extract')}>去识别</button></p>
         </InlineNotice>
       ) : null}
 
-      {pdfDoc && textPages ? (
+      {viewedSession || hasExportable || (pdfDoc && textPages) ? (
         <div className="ai-workspace">
-          <section className="ai-panel card summary-panel">
-            <div className="ai-panel-head">
-              <div><span className="eyebrow">SUMMARY</span><h2>AI 文档总结</h2></div>
-              {summaryChunks > 1 ? <Pill tone="blue">{summaryChunks} 段汇总</Pill> : <Pill tone="neutral">4 套模板</Pill>}
+          {viewedSession ? (
+            <div className="ai-history-source card">
+              <FileText size={18} />
+              <div><b>{viewedSession.docName}</b><span>{viewedSession.pageCount} 页 · 选择原 PDF 可继续提问</span></div>
+              <button type="button" className="btn btn-soft btn-sm" onClick={pick} disabled={picking || app.pdfLoading}>选择原 PDF</button>
             </div>
-            <div className="template-grid" role="group" aria-label="总结模板">
-              {SUMMARY_MODES.map((mode) => (
-                <button
-                  key={mode.id}
-                  type="button"
-                  className={`template-card ${summaryMode === mode.id ? 'is-active' : ''}`}
-                  onClick={() => {
-                    summaryModeRef.current = mode.id;
-                    setSummaryMode(mode.id);
-                  }}
-                  disabled={summaryRunning}
-                  aria-pressed={summaryMode === mode.id}
-                >
-                  <b>{mode.label}</b>
-                  <small>{SHORT_DESCRIPTIONS[mode.id] || mode.shortLabel}</small>
-                </button>
-              ))}
-            </div>
-            <p className="template-description"><b>{currentMode.label}：</b>{currentMode.instruction}</p>
-            <ExportNameField value={outputName} onChange={setOutputName} />
-            <div className="ai-button-row">
-              {summaryRunning ? (
-                <button type="button" className="btn btn-danger-soft" onClick={stopSummary}><Square size={16} />停止生成</button>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => void startSummary()}
-                  disabled={!hasText || loadingText || chatRunning || !settings}
-                >
-                  <Sparkles size={18} />{summaryText.trim() ? '重新生成总结' : '生成文档总结'}
-                </button>
-              )}
-              {summaryText.trim() && !summaryRunning ? (
-                <>
-                  <button type="button" className="btn btn-soft" onClick={() => void copySummary()}><Copy size={17} />复制</button>
-                  <button type="button" className="btn btn-soft" onClick={() => void exportNotes()}><Save size={17} />导出笔记</button>
-                </>
-              ) : null}
-            </div>
-            {summaryStatus ? (
-              <div className={`ai-run-status ${summaryRunning ? 'is-running' : ''}`}>
-                {summaryRunning ? <LoaderCircle size={15} className="spin" /> : null}
-                <span>{summaryStatus}</span>
+          ) : null}
+          {!viewedSession || summaryText.trim() ? (
+            <section ref={summaryPanel} className="ai-panel card summary-panel">
+              <div className="ai-panel-head">
+                <div><span className="eyebrow">SUMMARY</span><h2>AI 文档总结</h2></div>
+                {summaryChunks > 1 ? <Pill tone="blue">{summaryChunks} 段汇总</Pill> : <Pill tone="neutral">{viewedSession ? currentMode.label : '4 套模板'}</Pill>}
               </div>
-            ) : null}
-            {summaryText.trim() ? (
-              <div className="ai-output" aria-live="polite">
-                <MarkdownView content={summaryText} onCitation={app.jumpToReaderPage} />
-              </div>
-            ) : !summaryRunning ? (
-              <div className="ai-empty-state">
-                <MessageCircle size={28} />
-                <b>选择模板，然后生成总结</b>
-                <p>长文档会自动分块提炼再汇总；总结里的 <span className="citation-demo">[第N页]</span> 可以直接点击，跳回阅读器对应页面。</p>
-              </div>
-            ) : null}
-            {summaryText.trim() && !summaryRunning ? <p className="ai-output-tip"><BookOpen size={14} />点击任意 [第N页] 可直接跳转到阅读器对应页面。</p> : null}
-          </section>
-
-          <section className="ai-panel card chat-panel">
-            <div className="ai-panel-head">
-              <div><span className="eyebrow">ASK YOUR DOCUMENT</span><h2>多轮文档问答</h2></div>
-              <Pill tone="teal">带页码引用</Pill>
-            </div>
-            <div className="chat-messages" ref={chatScrollRef} aria-live="polite">
-              {!chats.length ? (
-                <div className="ai-empty-state chat-empty">
-                  <MessageCircle size={28} />
-                  <b>就这份文档提问</b>
-                  <p>支持多轮对话，助手会结合上文与文档相关页面回答。试试：</p>
-                  <div className="suggestion-chips">
-                    {['这份文档的核心结论是什么？', '有哪些关键数字和日期？', '有哪些风险或待办事项？'].map((text) => (
-                      <button key={text} type="button" className="suggestion-chip" onClick={() => setQuestion(text)}>{text}</button>
-                    ))}
-                  </div>
+              {!viewedSession ? (
+                <div className="template-grid" role="group" aria-label="总结模板">
+                  {SUMMARY_MODES.map((mode) => (
+                    <button
+                      key={mode.id}
+                      type="button"
+                      className={`template-card ${summaryMode === mode.id ? 'is-active' : ''}`}
+                      onClick={() => {
+                        summaryModeRef.current = mode.id;
+                        setSummaryMode(mode.id);
+                      }}
+                      disabled={summaryRunning}
+                      aria-pressed={summaryMode === mode.id}
+                    >
+                      <b>{mode.label}</b>
+                      <small>{SHORT_DESCRIPTIONS[mode.id] || mode.shortLabel}</small>
+                    </button>
+                  ))}
                 </div>
-              ) : (
-                chats.map((message, index) => (
-                  <div key={`${message.role}-${index}`} className={`chat-message ${message.role} ${message.failed ? 'is-failed' : ''}`}>
-                    <span className="chat-role">{message.role === 'user' ? '你' : 'PDF Studio AI'}</span>
-                    <div className="chat-bubble">
-                      {message.content ? <MarkdownView content={message.content} onCitation={app.jumpToReaderPage} /> : <span className="chat-typing"><LoaderCircle size={16} className="spin" />正在思考…</span>}
+              ) : null}
+              <ExportNameField value={outputName} onChange={setOutputName} />
+              <div className="ai-button-row">
+                {summaryRunning ? (
+                  <button type="button" className="btn btn-danger-soft" onClick={stopSummary}><Square size={16} />停止生成</button>
+                ) : !viewedSession ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => void startSummary()}
+                    disabled={!hasText || loadingText || chatRunning || !settings}
+                  >
+                    <Sparkles size={18} />{summaryText.trim() ? '重新生成总结' : '生成文档总结'}
+                  </button>
+                ) : null}
+                {summaryText.trim() && !summaryRunning ? (
+                  <>
+                    <button type="button" className="btn btn-soft" onClick={() => void copySummary()}><Copy size={17} />复制</button>
+                    <button type="button" className="btn btn-soft" onClick={() => void exportNotes()}><Save size={17} />导出笔记</button>
+                  </>
+                ) : null}
+              </div>
+              {summaryStatus ? (
+                <div className={`ai-run-status ${summaryRunning ? 'is-running' : ''}`}>
+                  {summaryRunning ? <LoaderCircle size={15} className="spin" /> : null}
+                  <span>{summaryStatus}</span>
+                </div>
+              ) : null}
+              {summaryText.trim() ? (
+                <div className="ai-output" aria-live="polite">
+                  <MarkdownView content={summaryText} onCitation={handleCitation} />
+                </div>
+              ) : !summaryRunning ? (
+                <div className="ai-empty-state">
+                  <MessageCircle size={28} />
+                  <b>选择模板，然后生成总结</b>
+                </div>
+              ) : null}
+              {summaryText.trim() && !summaryRunning && !viewedSession ? <p className="ai-output-tip"><BookOpen size={14} />点击 [第N页] 查看原文。</p> : null}
+            </section>
+          ) : null}
+
+          {!viewedSession || chats.length ? (
+            <section ref={chatPanel} className="ai-panel card chat-panel">
+              <div className="ai-panel-head">
+                <div><span className="eyebrow">ASK YOUR DOCUMENT</span><h2>多轮文档问答</h2></div>
+                <Pill tone="teal">带页码引用</Pill>
+              </div>
+              <div className="chat-messages" ref={chatScrollRef} aria-live="polite">
+                {!chats.length ? (
+                  <div className="ai-empty-state chat-empty">
+                    <MessageCircle size={28} />
+                    <b>就这份文档提问</b>
+                    <p>试试这些问题</p>
+                    <div className="suggestion-chips">
+                      {['这份文档的核心结论是什么？', '有哪些关键数字和日期？', '有哪些风险或待办事项？'].map((text) => (
+                        <button key={text} type="button" className="suggestion-chip" onClick={() => setQuestion(text)}>{text}</button>
+                      ))}
                     </div>
                   </div>
-                ))
-              )}
-            </div>
-            {chatStatus && !chatRunning && chatStatus.startsWith('回答失败') ? (
-              <div className="ai-run-status is-error"><TriangleAlert size={15} /><span>{chatStatus}</span></div>
-            ) : null}
-            <form className="chat-form" onSubmit={submitQuestion}>
-              <textarea
-                value={question}
-                onChange={(event) => setQuestion(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    void sendQuestion();
-                  }
-                }}
-                placeholder={hasText ? '输入问题，例如：第 3 页的主要结论是什么？' : '当前文档没有可用文本，请先去 OCR'}
-                rows={2}
-                disabled={!hasText || loadingText || chatRunning || summaryRunning}
-                aria-label="向当前文档提问"
-                enterKeyHint="send"
-              />
-              {chatRunning ? (
-                <button type="button" className="btn btn-danger-soft chat-send" onClick={stopChat}><Square size={16} />停止</button>
-              ) : (
-                <button type="submit" className="btn btn-primary chat-send" disabled={!question.trim() || !hasText || loadingText || summaryRunning || !settings}>
-                  <Send size={17} />提问
-                </button>
-              )}
-            </form>
-            {chatPairs.length ? <ExportNameField value={outputName} onChange={setOutputName} /> : null}
-            <div className="chat-footnote">
-              <span>{chatRunning && chatStatus ? <><LoaderCircle size={13} className="spin" />{chatStatus}</> : '仅检索与问题相关的页面片段；总结与每轮问答会自动保存在本机，重开同一 PDF 时自动恢复。'}</span>
-              {chatPairs.length ? <button type="button" className="text-button" onClick={() => void exportNotes()}><Download size={14} />导出问答</button> : null}
-            </div>
-          </section>
+                ) : (
+                  chats.map((message, index) => (
+                    <div key={`${message.role}-${index}`} className={`chat-message ${message.role} ${message.failed ? 'is-failed' : ''}`}>
+                      <span className="chat-role">{message.role === 'user' ? '你' : 'PDF Studio AI'}</span>
+                      <div className="chat-bubble">
+                        {message.content ? <MarkdownView content={message.content} onCitation={handleCitation} /> : <span className="chat-typing"><LoaderCircle size={16} className="spin" />正在思考…</span>}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+              {chatStatus && !chatRunning && chatStatus.startsWith('回答失败') ? (
+                <div className="ai-run-status is-error"><TriangleAlert size={15} /><span>{chatStatus}</span></div>
+              ) : null}
+              {!viewedSession ? (
+                <form className="chat-form" onSubmit={submitQuestion}>
+                  <textarea
+                    value={question}
+                    onChange={(event) => setQuestion(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                        event.preventDefault();
+                        void sendQuestion();
+                      }
+                    }}
+                    placeholder={loadingText ? '正在读取文字…' : hasText ? '输入问题…' : '请先运行 OCR'}
+                    rows={2}
+                    disabled={!hasText || loadingText || chatRunning || summaryRunning}
+                    aria-label="向当前文档提问"
+                    enterKeyHint="send"
+                  />
+                  {chatRunning ? (
+                    <button type="button" className="btn btn-danger-soft chat-send" onClick={stopChat}><Square size={16} />停止</button>
+                  ) : (
+                    <button type="submit" className="btn btn-primary chat-send" disabled={!question.trim() || !hasText || loadingText || summaryRunning || !settings}>
+                      <Send size={17} />提问
+                    </button>
+                  )}
+                </form>
+              ) : null}
+              {chatPairs.length ? <ExportNameField value={outputName} onChange={setOutputName} /> : null}
+              <div className="chat-footnote">
+                {chatRunning && chatStatus ? <span><LoaderCircle size={13} className="spin" />{chatStatus}</span> : null}
+                {chatPairs.length ? <button type="button" className="text-button" onClick={() => void copyChat()}><Copy size={14} />复制问答</button> : null}
+                {chatPairs.length ? <button type="button" className="text-button" onClick={() => void exportNotes()}><Download size={14} />导出问答</button> : null}
+              </div>
+            </section>
+          ) : null}
         </div>
-      ) : null}
-
-      {!pdfDoc ? (
-        <section className="ai-explainer card">
-          <span className="ai-explainer-icon"><ShieldCheck size={24} /></span>
-          <div>
-            <b>隐私说明</b>
-            <p>文档提取、OCR 与总结前处理都在手机本地完成。只有你点击“生成总结”或“提问”时，所选文档片段才会发送到你在“AI 设置”中填写的服务商。API Key 仅保存在本机 Preferences 中，不写入转换记录或导出文件。</p>
-          </div>
-        </section>
       ) : null}
 
       <Modal
         open={historyOpen}
         title="历史会话"
-        subtitle={`按文档指纹自动保存在本机 · 最多保留最近 ${AI_HISTORY_MAX_SESSIONS} 份文档的总结与问答`}
+        subtitle={`保留最近 ${AI_HISTORY_MAX_SESSIONS} 份文档的会话`}
         onClose={() => setHistoryOpen(false)}
         size="lg"
         footer={(
@@ -962,12 +1020,12 @@ export default function AiPage() {
         )}
       >
         {historyLoading && !historySessions.length ? (
-          <div className="panel-loading"><Spinner size={22} /><span>正在读取本机历史会话…</span></div>
+          <div className="panel-loading"><Spinner size={22} /><span>正在读取会话…</span></div>
         ) : !historySessions.length ? (
           <div className="history-empty">
             <span className="history-empty-icon"><History size={32} /></span>
             <b>还没有历史会话</b>
-            <p>打开 PDF 并生成总结或提问后，会自动按文档指纹保存在本机；重启应用后重新打开同一 PDF 仍可恢复。</p>
+            <p>生成总结或提问后，会话会自动保存。</p>
           </div>
         ) : (
           <div className="ai-history-modal-list">
@@ -988,8 +1046,8 @@ export default function AiPage() {
                     <p>{item.preview || '（暂无内容）'}</p>
                   </div>
                   <div className="ai-history-modal-actions">
-                    <button type="button" className="btn btn-soft btn-sm" onClick={() => void loadHistorySession(item.sessionKey)}><FolderOpen size={14} />加载</button>
-                    <button type="button" className="btn btn-ghost btn-sm ai-history-delete" onClick={() => void deleteHistorySession(item.sessionKey)}><Trash2 size={14} />删除</button>
+                    <button type="button" className="btn btn-soft btn-sm" disabled={restoring || app.pdfLoading} onClick={() => void loadHistorySession(item.sessionKey)}><FolderOpen size={14} />加载</button>
+                    <button type="button" className="btn btn-ghost btn-sm ai-history-delete" disabled={restoring || app.pdfLoading} onClick={() => void deleteHistorySession(item.sessionKey)}><Trash2 size={14} />删除</button>
                   </div>
                 </article>
               );
@@ -1001,7 +1059,7 @@ export default function AiPage() {
       <Modal
         open={settingsOpen && draft !== null}
         title="AI 服务设置"
-        subtitle="使用 OpenAI 兼容的 /chat/completions 协议；设置只保存在本机"
+        subtitle="选择兼容 OpenAI 的服务"
         onClose={() => !settingsSaving && setSettingsOpen(false)}
         size="lg"
         footer={(
@@ -1021,7 +1079,7 @@ export default function AiPage() {
               <select id="ai-preset" className="select-input" value={draft.preset} onChange={(event) => changePreset(event.target.value)}>
                 {AI_PRESETS.map((item) => <option key={item.id} value={item.id}>{item.name}{item.requiresApiKey ? '' : ' · 可选 Key'}</option>)}
               </select>
-              <p className="field-help">{getAiPreset(draft.preset).description}。切换预设会填入对应的默认 Base URL 和模型（自定义除外）。</p>
+              <p className="field-help">选择预设后自动填入地址和模型。</p>
             </div>
             <div className="form-field">
               <label htmlFor="ai-base-url">Base URL</label>
@@ -1064,14 +1122,13 @@ export default function AiPage() {
                 />
                 <button type="button" className="icon-button secret-toggle" onClick={() => setShowKey((value) => !value)} aria-label={showKey ? '隐藏 API Key' : '显示 API Key'}>{showKey ? <EyeOff size={19} /> : <Eye size={19} />}</button>
               </div>
-              <p className="field-help">Key 仅保存在本机，不会出现在转换记录、总结或导出的 Markdown 里。使用公共设备时请及时清除。</p>
             </div>
             <div className="form-field">
               <label htmlFor="ai-chunk">长文档分段长度（字符）</label>
               <input id="ai-chunk" className="text-input" type="number" min={2000} max={12000} step={500} inputMode="numeric" value={draft.maxChunkChars} onChange={(event) => patchDraft({ maxChunkChars: Number(event.target.value) })} />
-              <p className="field-help">2000–12000 字符。文档超过该长度时，会按页边界分段提炼要点再进行汇总；默认 5000。</p>
+              <p className="field-help">每段 2000–12000 字符，默认 5000。</p>
             </div>
-            <div className="settings-privacy"><KeyRound size={16} /><span>提示：不同的 OpenAI 兼容服务需要各自有效的 Key。AI 功能需要联网访问你填写的接口；阅读、转换与 OCR 不需要此设置。</span></div>
+            <div className="settings-privacy"><KeyRound size={16} /><span>总结和提问时，相关文本会发送给所选服务商。</span></div>
           </div>
         ) : null}
       </Modal>

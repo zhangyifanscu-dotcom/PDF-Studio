@@ -1,6 +1,6 @@
 import { ExportNameField } from './ExportNameField';
 import { useEffect, useState, type ReactNode } from 'react';
-import { ChevronDown, FileUp, FolderOpen, Laptop, LockKeyhole, RefreshCw, Wifi } from 'lucide-react';
+import { ChevronDown, FileUp, FolderOpen, Laptop, RefreshCw, Wifi } from 'lucide-react';
 import { useApp } from '../state';
 import { pickLocalFiles } from '../lib/native';
 import { convertOfficeViaLan, type LanOfficeTarget } from '../lib/office';
@@ -85,7 +85,7 @@ export function LanOfficePanel({
       app.toast(`请先选择要转换的 ${config.label} 文件`, 'warn');
       return;
     }
-    app.showBusy(`正在转发 ${config.label} → PDF…`, '把文件发送给你填写的局域网电脑端 PDF Studio');
+    app.showBusy(`正在转发 ${config.label} → PDF…`, '正在发送到指定电脑…');
     try {
       const savedUrl = lanUrl.trim();
       const result = await convertOfficeViaLan({ baseUrl: savedUrl, file: selectedFile, target: config.target, outputName });
@@ -100,7 +100,7 @@ export function LanOfficePanel({
         outputNames: [name],
         outputCount: 1,
         sizeBytes: result.bytes.byteLength,
-        detail: `由用户指定的局域网电脑端 PDF Studio 转换 · ${config.endpoint}`,
+        detail: `电脑端转换 · ${config.endpoint}`,
         params: { transport: 'lan', target: config.target },
         status: 'success',
       }).catch(() => undefined);
@@ -124,8 +124,8 @@ export function LanOfficePanel({
       <summary>
         <span className="lan-summary-icon"><Laptop size={21} /></span>
         <span className="lan-summary-copy">
-          <b>{summaryHint || `${config.label} → PDF（可选局域网电脑端转发）`}</b>
-          <small>把文件发到同一 Wi-Fi 下你填写的电脑端 PDF Studio 完成转换。</small>
+          <b>{summaryHint || `${config.label} → PDF（电脑端）`}</b>
+          <small>通过同一 Wi-Fi 发送到电脑转换。</small>
         </span>
         <ChevronDown size={19} className="lan-chevron" />
       </summary>
@@ -150,7 +150,7 @@ export function LanOfficePanel({
             onFocus={(event) => event.currentTarget.scrollIntoView({ block: 'center', behavior: 'smooth' })}
           />
         </div>
-        <p className="field-help">地址就是桌面版启动后显示的本地网址（通常以 http:// 开头）。请确保电脑防火墙允许同一局域网访问；桌面端未开启时，请先启动电脑端 PDF Studio。</p>
+        <p className="field-help">填写桌面版显示的地址，允许局域网访问。</p>
 
         <div className="lan-file-area">
           <button type="button" className="btn btn-soft btn-block" onClick={chooseFile} disabled={picking}>
@@ -160,7 +160,7 @@ export function LanOfficePanel({
           {selectedFile ? (
             <div className="lan-file-card">
               <span className="lan-file-icon"><FileUp size={19} /></span>
-              <div><b title={selectedFile.name}>{selectedFile.name}</b><span>{formatBytes(selectedFile.size)} · 只发送到上方局域网地址</span></div>
+              <div><b title={selectedFile.name}>{selectedFile.name}</b><span>{formatBytes(selectedFile.size)}</span></div>
             </div>
           ) : null}
         </div>
@@ -168,9 +168,8 @@ export function LanOfficePanel({
         <ExportNameField value={outputName} onChange={setOutputName} />
         <button type="button" className="btn btn-primary btn-block" onClick={forward} disabled={!selectedFile || !lanUrl.trim()}>
           {kind === 'ppt' ? <RefreshCw size={18} /> : <RefreshCw size={18} />}
-          通过局域网电脑端转换为 PDF
+          发送到电脑并转换
         </button>
-        <div className="lan-privacy"><LockKeyhole size={14} /><span>文件只会直接发送到你填写的电脑端地址，本 App 不中转、不保存。</span></div>
       </div>
     </details>
   );

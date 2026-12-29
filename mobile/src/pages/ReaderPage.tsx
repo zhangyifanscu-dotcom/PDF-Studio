@@ -81,25 +81,25 @@ function EmptyReader({ onPick, loading }: { onPick: () => void; loading: boolean
             <div className="hero-doc-pill">全屏阅读</div>
           </div>
           <div className="hero-float-chip chip-top"><Search size={14} /><span>全文搜索</span></div>
-          <div className="hero-float-chip chip-bottom"><ScanText size={14} /><span>本地 OCR</span></div>
+          <div className="hero-float-chip chip-bottom"><ScanText size={14} /><span>OCR 识别</span></div>
           <div className="hero-page-chip"><b>1</b><span>/ 24</span></div>
         </div>
         <span className="eyebrow">READ · FOCUS · SEARCH</span>
-        <h1>把 PDF 工作台装进口袋</h1>
+        <h1>打开 PDF 开始阅读</h1>
         <p className="reader-hero-desc">
-          打开本机 PDF，高清渲染、缩略图、目录与全文搜索一步到位。支持全屏阅读与一键收起菜单，把屏幕留给每一页内容。
+          通过缩略图、目录或搜索定位页面。
         </p>
         <button type="button" className="btn btn-primary btn-lg hero-open-button" onClick={onPick} disabled={loading}>
           <FolderOpen size={20} />
           <span>{loading ? '正在准备…' : '选择 PDF 文件'}</span>
         </button>
-        <p className="hero-hint">也可以在文件管理器 / 微信中对 PDF 选择“用其他应用打开” → PDF Studio</p>
+        <p className="hero-hint">也可从其他应用选择用 PDF Studio 打开。</p>
       </div>
       <div className="reader-feature-grid">
         <div className="feature-card"><span className="feature-icon tone-blue"><Grid2X2 size={19} /></span><div><b>缩略图导航</b><small>长文档快速定位</small></div></div>
         <div className="feature-card"><span className="feature-icon tone-teal"><ListTree size={19} /></span><div><b>目录大纲</b><small>章节结构一目了然</small></div></div>
         <div className="feature-card"><span className="feature-icon tone-amber"><Search size={19} /></span><div><b>全文搜索高亮</b><small>命中位置黄色标记</small></div></div>
-        <div className="feature-card"><span className="feature-icon tone-violet"><Expand size={19} /></span><div><b>全屏沉浸阅读</b><small>一键收起菜单，视野更大</small></div></div>
+        <div className="feature-card"><span className="feature-icon tone-violet"><Expand size={19} /></span><div><b>全屏阅读</b><small>收起菜单</small></div></div>
       </div>
     </section>
   );
@@ -294,7 +294,7 @@ function ThumbnailBrowser({
     <div className="thumbnail-browser">
       <div className="thumb-lazy-hint">
         <Grid2X2 size={14} />
-        <span>共 {numPages} 页 · 滑动按需加载缩略图，点击任意页面直接跳转</span>
+        <span>共 {numPages} 页 · 点击缩略图跳页</span>
       </div>
       <div className="thumbnail-grid" ref={gridRef}>
         {Array.from({ length: numPages }, (_, index) => index + 1).map((pageNumber) => {
@@ -436,7 +436,7 @@ export default function ReaderPage() {
     try {
       const picked = await pickPdfAsLocalFile();
       if (!picked) return;
-      app.showBusy('正在打开 PDF…', '正在准备高清渲染资源');
+      app.showBusy('正在打开 PDF…', '正在载入文档…');
       await app.openPdf(picked, { goReader: true });
     } catch (error) {
       app.toast(errorMessage(error), 'error', 4600);
@@ -709,7 +709,7 @@ export default function ReaderPage() {
       if (hits.length) {
         app.toast(`找到 ${hits.length} 处匹配，已在页面中高亮`, 'success', 2600);
       } else {
-        app.toast(`没有找到“${keyword}”。扫描版 PDF 可先到 OCR 页面识别文字。`, 'info', 4800);
+        app.toast(`没有找到“${keyword}”。扫描件请先运行 OCR。`, 'info', 4800);
       }
     } catch (error) {
       app.toast(`全文搜索失败：${errorMessage(error)}`, 'error', 4500);
@@ -782,7 +782,7 @@ export default function ReaderPage() {
         <div className="reader-loading-full">
           <Spinner size={30} />
           <strong>正在打开 PDF…</strong>
-          <span>正在准备高清渲染资源</span>
+          <span>正在载入文档…</span>
         </div>
       );
     }
@@ -807,10 +807,10 @@ export default function ReaderPage() {
   const modalTitle = panel === 'thumbs' ? '页面缩略图' : panel === 'outline' ? '目录大纲' : '全文搜索';
   const modalSubtitle =
     panel === 'thumbs'
-      ? `共 ${numPages} 页 · 滑动按需加载 · 点击任意页面直接跳转`
+      ? `共 ${numPages} 页 · 点击缩略图跳页`
       : panel === 'outline'
         ? '点击章节跳转到对应页面'
-        : '在本地文本层中搜索，命中关键词已在页面上黄色高亮';
+        : '搜索结果以黄色高亮';
 
   return (
     <div className={`reader-page reader-page-loaded ${isFullscreen ? 'is-reader-immersive' : isMenuCollapsed ? 'is-reader-collapsed' : ''}`}>
@@ -937,7 +937,7 @@ export default function ReaderPage() {
           </div>
         ) : null}
         {renderLoading && !renderError ? (
-          <div className="reader-render-loading"><Spinner size={24} /><span>高清渲染第 {readerPage} 页…</span></div>
+          <div className="reader-render-loading"><Spinner size={24} /><span>正在显示第 {readerPage} 页…</span></div>
         ) : null}
         {!baseSize && !renderError ? (
           <div className="reader-render-loading"><Spinner size={24} /><span>读取页面尺寸…</span></div>
@@ -1028,7 +1028,7 @@ export default function ReaderPage() {
             <div className="panel-empty">
               <ListTree size={42} />
               <b>这份 PDF 没有目录大纲</b>
-              <p>可以改用“缩略图”或“全文搜索”定位内容。</p>
+              <p>可用缩略图或搜索定位。</p>
             </div>
           )
         ) : null}
@@ -1086,13 +1086,13 @@ export default function ReaderPage() {
               <div className="panel-empty compact">
                 <Search size={36} />
                 <b>没有找到匹配文字</b>
-                <p>可能是扫描版 PDF，文字在图片里。请到“文字提取与 OCR”页运行 OCR 识别。</p>
+                <p>扫描件请先运行 OCR。</p>
               </div>
             ) : null}
             {!searchLoading && !highlightQuery ? (
               <div className="search-tips">
                 <b>搜索提示</b>
-                <p>电子版 PDF 可直接全文匹配并高亮；扫描版 PDF 请先运行 OCR 识别。长文档首次搜索会花几秒提取文本，之后会更快。</p>
+                <p>输入关键词查看匹配页面。扫描件请先运行 OCR。</p>
               </div>
             ) : null}
           </div>

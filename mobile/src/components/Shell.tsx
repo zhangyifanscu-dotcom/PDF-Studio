@@ -15,7 +15,6 @@ import {
   MessageCircleMore,
   Presentation,
   ScanText,
-  ShieldCheck,
   Sparkles,
   UserRound,
   X,
@@ -32,16 +31,16 @@ interface NavDefinition {
 }
 
 export const PAGE_NAV: NavDefinition[] = [
-  { key: 'reader', label: 'PDF 阅读器', description: '打开阅读 · 全屏专注 · 搜索', icon: BookOpen, group: '阅读' },
+  { key: 'reader', label: 'PDF 阅读器', description: '全屏与搜索', icon: BookOpen, group: '阅读' },
   { key: 'convert', label: '转换工作台', description: '图片、长图、Word、PPT', icon: Grid2X2, group: '转换' },
-  { key: 'images', label: '图片合成 PDF', description: '多图排序 · 白底透明 · A4', icon: Image, group: '转换' },
-  { key: 'word', label: 'Word 互转', description: 'PDF → DOCX · Word → PDF 转发', icon: FileText, group: '转换' },
-  { key: 'ppt', label: 'PPT 演示文稿', description: '图片高保真 / 文本提取', icon: Presentation, group: '转换' },
-  { key: 'long', label: 'PDF 转长图', description: '超长内容自动优化与分段', icon: FileImage, group: '转换' },
-  { key: 'extract', label: '文字提取与 OCR', description: 'PDF 文字 · 扫描件 OCR', icon: ScanText, group: '智能' },
-  { key: 'ai', label: 'AI 文档助手', description: '总结 · 长文汇总 · 多轮问答', icon: Sparkles, group: '智能' },
-  { key: 'history', label: '转换记录', description: '最近任务保存在本机', icon: History, group: '更多' },
-  { key: 'about', label: '关于软件', description: '作者 · 教程 · GitHub 更新', icon: Info, group: '更多' },
+  { key: 'images', label: '图片合成 PDF', description: '排序与排版', icon: Image, group: '转换' },
+  { key: 'word', label: 'Word 互转', description: 'PDF 与 Word', icon: FileText, group: '转换' },
+  { key: 'ppt', label: 'PPT 演示文稿', description: '图片或文字', icon: Presentation, group: '转换' },
+  { key: 'long', label: 'PDF 转长图', description: '拼接或分段', icon: FileImage, group: '转换' },
+  { key: 'extract', label: '文字提取与 OCR', description: 'PDF 与图片', icon: ScanText, group: '智能' },
+  { key: 'ai', label: 'AI 文档助手', description: '总结与问答', icon: Sparkles, group: '智能' },
+  { key: 'history', label: '转换记录', description: '最近任务', icon: History, group: '更多' },
+  { key: 'about', label: '关于软件', description: '教程与更新', icon: Info, group: '更多' },
 ];
 
 const BOTTOM_TABS: Array<{ key: PageKey; label: string; icon: ComponentType<{ size?: number }>; activeOn: PageKey[] }> = [
@@ -117,7 +116,7 @@ export function Drawer() {
             <img src="./brand/pdf_studio_1024.png" alt="" width={44} height={44} />
             <div>
               <strong>PDF Studio</strong>
-              <span>随身 PDF 工作台</span>
+              <span>PDF 工作台</span>
             </div>
           </div>
           <button type="button" className="icon-button drawer-close" onClick={() => app.setDrawerOpen(false)} aria-label="关闭导航"><X size={20} /></button>
@@ -145,7 +144,7 @@ export function Drawer() {
             </section>
           ))}
         </div>
-        <div className="drawer-foot">v1.0.2 · by Yifan Zhang &amp; Gemini Neon</div>
+        <div className="drawer-foot">v1.0.3 · by Yifan Zhang &amp; Gemini Neon</div>
       </aside>
     </div>
   );
@@ -163,33 +162,33 @@ interface OnboardingStep {
 const ONBOARDING_STEPS: OnboardingStep[] = [
   {
     eyebrow: '欢迎来到 PDF Studio',
-    title: '你的随身本地 PDF 工作台',
-    description: '由 Yifan Zhang 与 Gemini Neon 打造。阅读、转换与 OCR 都在手机上完成，不需要上传文档。',
-    points: ['文件仅在本机处理', '支持从其他 App“打开方式”接收 PDF', '首次教程只自动出现这一次'],
-    icon: ShieldCheck,
+    title: '从阅读开始',
+    description: '选择 PDF，或在其他应用中选择「用 PDF Studio 打开」。',
+    points: ['底部切换工具', '右上角查看全部功能', '在“我的”重看教程'],
+    icon: FileText,
     tone: 'blue',
   },
   {
     eyebrow: '第 2 步 · 阅读',
-    title: '打开 PDF，专注阅读',
-    description: '点击“选择 PDF”浏览本机文件。缩放、适应宽度或整页、旋转、主题、缩略图、目录大纲与全文搜索都在阅读页完成。还可以进入全屏阅读，或一键收起菜单，把屏幕留给页面。',
-    points: ['全屏阅读与一键收起菜单', '白纸 / 护眼 / 暗色三种主题', '搜索命中页会高亮关键词'],
+    title: '阅读与搜索',
+    description: '点击缩略图或目录跳页，输入关键词搜索。',
+    points: ['全屏阅读', '切换阅读主题', '高亮搜索结果'],
     icon: BookOpen,
     tone: 'teal',
   },
   {
     eyebrow: '第 3 步 · 转换',
-    title: '图片、长图与 Office 文档',
-    description: '多张图片合成 PDF、PDF 转长图、PDF 转 Word/PPT 都可以在手机上生成。扫描件可用 OCR 识别文字。',
-    points: ['超长内容会自动优化清晰度或分段导出', 'Word/PPT 生成后保存到 Download/PDFStudio', 'Office 转 PDF 可选局域网电脑端协助'],
+    title: '转换与导出',
+    description: '选择转换工具，设置页码和格式。',
+    points: ['合并图片或导出长图', '识别扫描件文字', 'Office 转 PDF 需电脑协助'],
     icon: Grid2X2,
     tone: 'amber',
   },
   {
     eyebrow: '第 4 步 · AI 与更新',
-    title: '带页码引用的文档助手',
-    description: '在 AI 设置中填入自己的兼容 API Key，即可使用 4 套总结模板与多轮问答。点击 [第N页] 直接回到原文。',
-    points: ['长文档自动分段提炼再汇总', '多轮问答与 Markdown 导出', '关于页可检查 GitHub 上的新版本 APK'],
+    title: '总结与问答',
+    description: '在 AI 设置中选择服务商，再打开 PDF 提问。',
+    points: ['点击页码查看原文', '导出 Markdown 笔记', '在“我的”检查更新'],
     icon: Sparkles,
     tone: 'violet',
   },
@@ -227,8 +226,8 @@ export function Onboarding() {
           <div className="onboarding-orbit orbit-one" />
           <div className="onboarding-orbit orbit-two" />
           <div className="onboarding-icon"><Icon size={54} /></div>
-          <div className="onboarding-float-chip chip-a">{step === 0 ? '本机处理' : step === 1 ? '全屏阅读' : step === 2 ? 'OCR 识别' : '[第N页] 可点击'}</div>
-          <div className="onboarding-float-chip chip-b">{step === 0 ? 'v1.0.2' : step === 1 ? '搜索高亮' : step === 2 ? '一键导出' : '4 套总结模板'}</div>
+          <div className="onboarding-float-chip chip-a">{step === 0 ? '打开文档' : step === 1 ? '全屏阅读' : step === 2 ? 'OCR 识别' : '[第N页] 可点击'}</div>
+          <div className="onboarding-float-chip chip-b">{step === 0 ? 'v1.0.3' : step === 1 ? '搜索高亮' : step === 2 ? '一键导出' : '总结模板'}</div>
         </div>
         <div className="onboarding-content">
           <span className="eyebrow">{current.eyebrow}</span>

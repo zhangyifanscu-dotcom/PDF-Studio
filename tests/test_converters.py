@@ -339,20 +339,22 @@ def test_health_engines_and_frontend(client: TestClient) -> None:
     for step_title in (
         "欢迎使用 PDF Studio",
         "打开与阅读 PDF",
-        "文档互转与本地 OCR",
+        "文档互转与 OCR",
         "AI 助手与自动更新",
     ):
         assert step_title in html
     for copy in (
-        "本机离线安全处理",
+        "从左侧导航选择工具",
         "Word/PPT 互转",
         "拖拽排序",
         "可搜索双层 PDF",
-        "本地 Ollama",
+        "Ollama",
         "[第N页]",
         "跳过教程",
     ):
         assert copy in html
+    for removed in ("本机离线安全处理", "100% 本地", "零外部依赖", 'class="privacy-line"', 'class="about-offline"'):
+        assert removed not in html
     assert "onboarding-art" in html
     assert 'class="onboarding-art"' in html
 

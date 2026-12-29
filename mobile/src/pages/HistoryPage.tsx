@@ -81,7 +81,7 @@ export default function HistoryPage() {
         if (!cancelled) setItems(records);
       })
       .catch((error) => {
-        if (!cancelled) app.toast(`读取本地记录失败：${errorMessage(error)}`, 'error');
+        if (!cancelled) app.toast(`读取记录失败：${errorMessage(error)}`, 'error');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -97,11 +97,11 @@ export default function HistoryPage() {
   }, [filter, items]);
 
   const removeOne = async (record: HistoryRecord) => {
-    if (!window.confirm(`删除“${record.label}”这条本地记录？已保存的输出文件不会受影响。`)) return;
+    if (!window.confirm(`删除“${record.label}”的记录？输出文件将保留。`)) return;
     try {
       const next = await deleteHistoryRecord(record.id);
       setItems(next);
-      app.toast('已删除这条本地记录', 'info', 2200);
+      app.toast('记录已删除', 'info', 2200);
     } catch (error) {
       app.toast(`删除失败：${errorMessage(error)}`, 'error');
     }
@@ -109,11 +109,11 @@ export default function HistoryPage() {
 
   const clearAll = async () => {
     if (!items.length) return;
-    if (!window.confirm(`清空全部 ${items.length} 条本地转换记录？已保存到 Download/PDFStudio/ 的文件不会被删除。`)) return;
+    if (!window.confirm(`清空全部 ${items.length} 条记录？输出文件将保留。`)) return;
     try {
       await clearHistoryRecords();
       setItems([]);
-      app.toast('已清空本地记录', 'info', 2200);
+      app.toast('记录已清空', 'info', 2200);
     } catch (error) {
       app.toast(`清空失败：${errorMessage(error)}`, 'error');
     }
@@ -124,8 +124,8 @@ export default function HistoryPage() {
       <div className="history-top card">
         <div>
           <span className="eyebrow">ON-DEVICE HISTORY</span>
-          <b>本机最近任务</b>
-          <p>只记录任务类型、文件名、页数与时间等元数据，不保存文档正文、图片字节或 API Key。</p>
+          <b>最近任务</b>
+          <p>保留最近 80 条记录。</p>
         </div>
         <button type="button" className="btn btn-soft btn-sm" onClick={clearAll} disabled={!items.length}><Trash2 size={16} />清空记录</button>
       </div>
@@ -137,12 +137,12 @@ export default function HistoryPage() {
       </div>
 
       {loading ? (
-        <div className="panel-loading"><Spinner size={24} /><span>正在读取本地记录…</span></div>
+        <div className="panel-loading"><Spinner size={24} /><span>正在读取记录…</span></div>
       ) : !filtered.length ? (
         <div className="history-empty card">
           <span className="history-empty-icon"><History size={34} /></span>
           <b>{items.length ? '这个分类还没有记录' : '还没有转换记录'}</b>
-          <p>{items.length ? '换一个分类查看，或者回到转换工作台创建新的任务。' : '完成一次图片合成 PDF、长图导出、Word / PPT 转换或 OCR 后，这里会留下本机元数据记录。'}</p>
+          <p>{items.length ? '试试其他分类。' : '完成转换后可在这里查看记录。'}</p>
           <button type="button" className="btn btn-primary" onClick={() => app.navigate('convert')}><Sparkles size={17} />前往转换工作台</button>
         </div>
       ) : (
@@ -172,7 +172,7 @@ export default function HistoryPage() {
                 </div>
                 <div className="history-meta-row">
                   {record.sizeBytes ? <span>{formatBytes(record.sizeBytes)}</span> : null}
-                  {record.outputCount ? <span>{record.outputCount} 个产物</span> : null}
+                  {record.outputCount ? <span>{record.outputCount} 个文件</span> : null}
                   <span>{historyOperationLabel(record.operation)}</span>
                 </div>
               </div>
@@ -182,7 +182,6 @@ export default function HistoryPage() {
         </div>
       )}
 
-      <p className="history-footnote">记录最多保留最近 80 条；需要保留产物时，请在生成完成后点击“保存到手机”，文件会进入 <b>Download/PDFStudio/</b>。</p>
     </div>
   );
 }

@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   FileUp,
   Image as ImageIcon,
-  LockKeyhole,
   Presentation,
   ShieldAlert,
   Sparkles,
@@ -111,13 +110,13 @@ export default function PptPage() {
         <>
           <PdfSourceCard
             neededLabel="PDF → PPT"
-            emptyTitle="选择 PDF，生成标准 PPTX"
-            emptyDescription="高保真图片模式逐页渲染嵌入，适合扫描件、图表和复杂版式；文本提取模式生成可编辑文本框，适合纯文字演示。"
+            emptyTitle="选择 PDF 生成 PPTX"
+            emptyDescription="按页保留版式或提取可编辑文字。"
           />
 
           {app.pdfDoc ? (
             <section className="option-card card">
-              <div className="option-heading"><b>PPT 输出设置</b><span>图片或文本模式自由选择</span></div>
+              <div className="option-heading"><b>PPT 输出设置</b><span>选择输出模式</span></div>
               <div className="option-field">
                 <label>转换模式</label>
                 <Segmented<PptExportMode>
@@ -131,8 +130,8 @@ export default function PptPage() {
                 />
                 <p className="field-help">
                   {mode === 'image'
-                    ? '每页 PDF 渲染为高清 JPEG，再按原比例完整嵌入幻灯片（不裁切，必要时留白），视觉还原度最高。'
-                    : '每页提取文字并写入可编辑文本框，自动调整字号；扫描版 PDF 可能没有文本，请使用图片模式或先 OCR。'}
+                    ? '图片模式保留原版式，适合扫描件和图表。'
+                    : '文字可编辑。扫描件请先识别文字或使用图片模式。'}
                 </p>
               </div>
               <div className="option-field">
@@ -145,7 +144,7 @@ export default function PptPage() {
                   placeholder="留空 = 全部页面，例如 1-3,5"
                   autoCapitalize="off"
                 />
-                <p className="field-help">文档共 {app.numPages} 页。每页 PDF 对应一张幻灯片。</p>
+                <p className="field-help">文档共 {app.numPages} 页，每页一张幻灯片。</p>
               </div>
               <div className="feature-trio">
                 <span><CheckCircle2 size={15} />标准 .pptx</span>
@@ -170,27 +169,23 @@ export default function PptPage() {
                 <div><b>{pptResult.name}</b><span>{formatBytes(pptResult.bytes.byteLength)} · {pptResult.pages} 张幻灯片 · {MODE_LABEL[pptResult.mode]}</span></div>
               </div>
               <ArtifactButtons name={pptResult.name} bytes={pptResult.bytes} />
-              <p className="result-tip">标准 .pptx 可保存到 <b>Download/PDFStudio/</b>，再用 WPS Office / Microsoft PowerPoint 打开和编辑。</p>
+              <p className="result-tip">可用 PowerPoint 或 WPS 打开。</p>
             </section>
           ) : null}
 
-          <InlineNotice tone="info" icon={<Presentation size={18} />}>
-            <b>需要把 PPT 转成 PDF？</b>
-            <p>切换到上方“PPT → PDF”。手机暂不支持直接排版 PPT 文档；如局域网内有运行桌面版 PDF Studio 的电脑，可使用可选转发。</p>
-          </InlineNotice>
         </>
       ) : (
         <>
           <InlineNotice tone="warn" icon={<ShieldAlert size={19} />}>
             <b>PPT → PDF 需要电脑端协助</b>
-            <p>手机暂不支持直接排版 PPT 文档，因此 PPT → PDF 仅作为可选的局域网电脑端转发：文件直接发送到你填写的电脑端地址，本 App 不中转、不保存。</p>
+            <p>文件将发送到指定电脑进行转换。</p>
           </InlineNotice>
           <LanOfficePanel kind="ppt" open={lanOpen} onOpenChange={setLanOpen} onResult={setLanResult} />
           {lanResult ? (
             <section className="result-card card success">
               <div className="result-head">
                 <span className="result-icon"><CheckCircle2 size={24} /></span>
-                <div><span className="eyebrow">RETURNED FROM PC</span><b>电脑端转换完成，PDF 已取回</b></div>
+                <div><span className="eyebrow">RETURNED FROM PC</span><b>PDF 已生成</b></div>
               </div>
               <div className="result-file-row">
                 <span className="file-badge pdf">PDF</span>
@@ -209,10 +204,8 @@ export default function PptPage() {
                 </button>
                 <ArtifactButtons name={lanResult.name} bytes={lanResult.bytes} mime="application/pdf" />
               </div>
-              <p className="result-tip">也可以在阅读器中继续做长图、Word 或 OCR 等处理。</p>
             </section>
           ) : null}
-          <div className="lan-footnote"><LockKeyhole size={14} /><span>不填写地址时，不会使用局域网转发功能。</span></div>
         </>
       )}
     </div>

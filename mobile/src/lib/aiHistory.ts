@@ -9,6 +9,15 @@
 export const AI_HISTORY_MAX_SESSIONS = 60;
 export const AI_HISTORY_DB_NAME = 'pdfstudio-ai-history';
 export const AI_HISTORY_STORE_NAME = 'sessions';
+const DOCUMENTS = 'documents';
+export const MAX_CACHED_PDF_BYTES = 25 * 1024 * 1024;
+const MAX_CACHED_PDFS = 8;
+
+interface CachedPdf {
+  sessionKey: string;
+  bytes: Uint8Array;
+  updatedAt: number;
+}
 
 export interface AiStoredSummary {
   mode: string;
@@ -29,6 +38,7 @@ export interface AiStoredSession {
   sessionKey: string;
   docName: string;
   pageCount: number;
+  lastPage?: number;
   updatedAt: string;
   summary: AiStoredSummary | null;
   chats: AiStoredChatMessage[];
@@ -109,6 +119,9 @@ export function normalizeAiStoredSession(input: AiStoredSession): AiStoredSessio
     sessionKey,
     docName: cleanText(input?.docName, 260).trim() || '未命名.pdf',
     pageCount: Number.isFinite(pageCount) ? Math.max(0, Math.round(pageCount)) : 0,
+    ...(input.lastPage !== undefined && Number.isInteger(input.lastPage) && input.lastPage > 0 && input.lastPage <= pageCount
+      ? { lastPage: input.lastPage }
+      : {}),
     updatedAt,
     summary: normalizeSummary(input?.summary),
     chats: normalizeChats(input?.chats),
@@ -215,7 +228,10 @@ export function createAiHistoryStore(
 }
 
 /** 测试与离线环境使用：纯内存后端，不触碰浏览器 IndexedDB。 */
-export function createMemoryAiHistoryBackend(initial: AiStoredSession[] = []): AiHistoryBackend {
+export function createMemoryAiHistoryBackend(
+  initial: AiStoredSession[] = [],
+  documents = new Map<string, CachedPdf>(),
+): AiHistoryBackend {
   const map = new Map<string, AiStoredSession>();
   for (const item of initial) {
     if (item && item.sessionKey) map.set(item.sessionKey, item);
@@ -229,9 +245,11 @@ export function createMemoryAiHistoryBackend(initial: AiStoredSession[] = []): A
     },
     async delete(sessionKey) {
       map.delete(sessionKey);
+      documents.delete(sessionKey);
     },
     async clear() {
       map.clear();
+      documents.clear();
     },
   };
 }
@@ -259,11 +277,15 @@ function openAiHistoryDb(): Promise<IDBDatabase> {
   }
   if (!dbPromise) {
     dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open(AI_HISTORY_DB_NAME, 1);
+      const request = indexedDB.open(AI_HISTORY_DB_NAME, 2);
       request.onupgradeneeded = () => {
         const db = request.result;
         if (!db.objectStoreNames.contains(AI_HISTORY_STORE_NAME)) {
           db.createObjectStore(AI_HISTORY_STORE_NAME, { keyPath: 'sessionKey' });
+        }
+        if (!db.objectStoreNames.contains(DOCUMENTS)) {
+          const documents = db.createObjectStore(DOCUMENTS, { keyPath: 'sessionKey' });
+          documents.createIndex('updatedAt', 'updatedAt');
         }
       };
       request.onsuccess = () => resolve(request.result);
@@ -293,23 +315,125 @@ export function createIndexedDbAiHistoryBackend(): AiHistoryBackend {
     },
     async delete(sessionKey) {
       const db = await openAiHistoryDb();
-      const tx = db.transaction(AI_HISTORY_STORE_NAME, 'readwrite');
+      const tx = db.transaction([AI_HISTORY_STORE_NAME, DOCUMENTS], 'readwrite');
+      tx.objectStore(DOCUMENTS).delete(sessionKey);
       tx.objectStore(AI_HISTORY_STORE_NAME).delete(sessionKey);
       await transactionDone(tx);
     },
     async clear() {
       const db = await openAiHistoryDb();
-      const tx = db.transaction(AI_HISTORY_STORE_NAME, 'readwrite');
+      const tx = db.transaction([AI_HISTORY_STORE_NAME, DOCUMENTS], 'readwrite');
+      tx.objectStore(DOCUMENTS).clear();
       tx.objectStore(AI_HISTORY_STORE_NAME).clear();
       await transactionDone(tx);
     },
   };
 }
 
-const defaultStore: AiHistoryStore = (() => {
-  if (typeof indexedDB !== 'undefined') return createAiHistoryStore(createIndexedDbAiHistoryBackend());
-  return createAiHistoryStore(createMemoryAiHistoryBackend());
-})();
+const memoryDocuments = new Map<string, CachedPdf>();
+const useMemory = typeof indexedDB === 'undefined';
+const defaultStore = createAiHistoryStore(useMemory
+  ? createMemoryAiHistoryBackend([], memoryDocuments)
+  : createIndexedDbAiHistoryBackend());
+
+// 同一毫秒内的连续访问也要有确定的淘汰顺序。
+let lastAccess = 0;
+function nextAccess(): number {
+  lastAccess = Math.max(Date.now(), lastAccess + 1);
+  return lastAccess;
+}
+
+export async function saveCachedSessionPdf(sessionKey: string, bytes: Uint8Array, requireSession = false): Promise<void> {
+  const key = sessionKey.trim();
+  if (!key || !bytes?.byteLength || bytes.byteLength > MAX_CACHED_PDF_BYTES) return;
+  try {
+    if (useMemory) {
+      if (requireSession && !await defaultStore.get(key)) return;
+      memoryDocuments.set(key, { sessionKey: key, bytes: bytes.slice(), updatedAt: nextAccess() });
+      if (memoryDocuments.size > MAX_CACHED_PDFS) {
+        const oldest = [...memoryDocuments.values()].sort((a, b) => a.updatedAt - b.updatedAt)[0];
+        memoryDocuments.delete(oldest.sessionKey);
+      }
+      return;
+    }
+
+    const db = await openAiHistoryDb();
+    const tx = db.transaction(requireSession ? [DOCUMENTS, AI_HISTORY_STORE_NAME] : DOCUMENTS, 'readwrite');
+    const docs = tx.objectStore(DOCUMENTS);
+    const write = () => {
+      docs.put({ sessionKey: key, bytes, updatedAt: nextAccess() });
+      // 只取按时间排序的主键，不将其他 PDF 读入内存。
+      const keys = docs.index('updatedAt').getAllKeys();
+      keys.onsuccess = () => {
+        for (const oldKey of keys.result.slice(0, -MAX_CACHED_PDFS)) docs.delete(oldKey);
+      };
+    };
+    if (requireSession) {
+      // getData() 可能晚于删除操作完成，检查与写入必须在同一个事务中。
+      const exists = tx.objectStore(AI_HISTORY_STORE_NAME).count(key);
+      exists.onsuccess = () => { if (exists.result) write(); };
+    } else {
+      write();
+    }
+    await transactionDone(tx);
+  } catch {
+    // 配额不足等缓存错误不影响已经保存的会话。
+  }
+}
+
+export async function getCachedSessionPdf(sessionKey: string): Promise<Uint8Array | null> {
+  const key = sessionKey.trim();
+  if (!key) return null;
+  let bytes: Uint8Array | null = null;
+  try {
+    if (useMemory) {
+      const doc = memoryDocuments.get(key);
+      if (!doc) return null;
+      doc.updatedAt = nextAccess();
+      return doc.bytes.slice();
+    }
+    const db = await openAiHistoryDb();
+    const tx = db.transaction(DOCUMENTS, 'readwrite');
+    const docs = tx.objectStore(DOCUMENTS);
+    const request = docs.get(key);
+    request.onsuccess = () => {
+      const doc: CachedPdf | undefined = request.result;
+      if (!doc?.bytes?.byteLength || doc.bytes.byteLength > MAX_CACHED_PDF_BYTES) return;
+      bytes = doc.bytes;
+      docs.put({ ...doc, updatedAt: nextAccess() });
+    };
+    await transactionDone(tx);
+  } catch {
+    // 刷新访问时间失败时仍可使用已读出的文档。
+  }
+  return bytes;
+}
+
+async function removeCachedPdfs(key?: string): Promise<void> {
+  try {
+    if (useMemory) {
+      if (key === undefined) memoryDocuments.clear();
+      else memoryDocuments.delete(key);
+      return;
+    }
+    const db = await openAiHistoryDb();
+    const tx = db.transaction(DOCUMENTS, 'readwrite');
+    const docs = tx.objectStore(DOCUMENTS);
+    if (key === undefined) docs.clear();
+    else docs.delete(key);
+    await transactionDone(tx);
+  } catch {
+    // 缓存不可用。
+  }
+}
+
+export function deleteCachedSessionPdf(sessionKey: string): Promise<void> {
+  return removeCachedPdfs(sessionKey.trim());
+}
+
+export function clearCachedSessionPdfs(): Promise<void> {
+  return removeCachedPdfs();
+}
 
 export async function listAiSessions(): Promise<AiSessionListItem[]> {
   return defaultStore.list();

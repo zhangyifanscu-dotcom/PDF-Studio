@@ -2,6 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AI_HISTORY_MAX_SESSIONS,
+  MAX_CACHED_PDF_BYTES,
+  clearAiSessions,
+  clearCachedSessionPdfs,
+  deleteAiSession,
+  deleteCachedSessionPdf,
+  getAiSession,
+  getCachedSessionPdf,
+  saveAiSession,
+  saveCachedSessionPdf,
   createAiHistoryStore,
   createMemoryAiHistoryBackend,
   fingerprintBytes,
@@ -167,4 +176,65 @@ test('AI 历史会话：上限 60 时连续保存 65 个只保留最新 60 个',
   assert.equal(await store.get('doc-00'), null);
   assert.equal(await store.get('doc-04'), null);
   assert.ok(await store.get('doc-05'));
+});
+
+test('阅读页码跨实例保留，兼容无页码的旧会话，忽略无效页码', async () => {
+  const legacy = makeSession('legacy', '2026-01-01');
+  const backend = createMemoryAiHistoryBackend([legacy]);
+  const store = createAiHistoryStore(backend);
+  assert.equal((await store.get('legacy'))?.lastPage, undefined);
+  await store.save({ ...legacy, lastPage: 3 });
+  assert.equal((await createAiHistoryStore(backend).get('legacy'))?.lastPage, 3);
+  for (const lastPage of [0, -1, 1.5, 4, NaN]) {
+    assert.equal((await store.save({ ...legacy, lastPage })).lastPage, undefined);
+  }
+});
+
+test('PDF 缓存独立复制字节，跳过空文件和超过 25 MB 的文件', async () => {
+  await clearAiSessions();
+  const bytes = Uint8Array.of(1, 2, 3);
+  await saveCachedSessionPdf('a', bytes);
+  bytes[0] = 0;
+  const copy = await getCachedSessionPdf('a');
+  assert.deepEqual(copy, Uint8Array.of(1, 2, 3));
+  copy[1] = 0;
+  assert.deepEqual(await getCachedSessionPdf('a'), Uint8Array.of(1, 2, 3));
+  await saveCachedSessionPdf('empty', new Uint8Array());
+  assert.equal(await getCachedSessionPdf('empty'), null);
+  assert.equal(MAX_CACHED_PDF_BYTES, 25 * 1024 * 1024);
+  await saveAiSession(makeSession('large', '2026-01-02'));
+  await saveCachedSessionPdf('large', new Uint8Array(MAX_CACHED_PDF_BYTES + 1));
+  assert.equal(await getCachedSessionPdf('large'), null);
+  assert.ok(await getAiSession('large'));
+  await deleteCachedSessionPdf('a');
+  assert.equal(await getCachedSessionPdf('a'), null);
+});
+
+test('PDF 缓存最多 8 份，读取和覆盖都会刷新最近访问时间', async () => {
+  await clearCachedSessionPdfs();
+  for (let i = 0; i < 8; i++) await saveCachedSessionPdf(String(i), Uint8Array.of(i));
+  assert.ok(await getCachedSessionPdf('0'));
+  await saveCachedSessionPdf('1', Uint8Array.of(11));
+  await saveCachedSessionPdf('8', Uint8Array.of(8));
+  assert.equal(await getCachedSessionPdf('2'), null);
+  assert.deepEqual(await getCachedSessionPdf('1'), Uint8Array.of(11));
+  for (const i of [0, 3, 4, 5, 6, 7, 8]) assert.ok(await getCachedSessionPdf(String(i)));
+  await clearCachedSessionPdfs();
+  assert.equal(await getCachedSessionPdf('8'), null);
+});
+
+test('删除和清空会话会移除对应 PDF，延迟完成的缓存不会恢复已删除的文件', async () => {
+  await clearAiSessions();
+  for (const key of ['a', 'b']) {
+    await saveAiSession(makeSession(key, '2026-01-01'));
+    await saveCachedSessionPdf(key, Uint8Array.of(42), true);
+    assert.ok(await getCachedSessionPdf(key));
+  }
+  await deleteAiSession('a');
+  assert.equal(await getCachedSessionPdf('a'), null);
+  await saveCachedSessionPdf('a', Uint8Array.of(43), true);
+  assert.equal(await getCachedSessionPdf('a'), null);
+  assert.ok(await getCachedSessionPdf('b'));
+  await clearAiSessions();
+  assert.equal(await getCachedSessionPdf('b'), null);
 });

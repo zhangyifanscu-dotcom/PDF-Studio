@@ -8,7 +8,6 @@ import {
   FilePlus2,
   FileText,
   ImagePlus,
-  Images,
   Trash2,
   X,
 } from 'lucide-react';
@@ -25,7 +24,7 @@ import {
 } from '../lib/imagePdf';
 import { formatBytes, resolveExportFilename, stripExtension } from '../lib/utils';
 import { safeAddHistory } from '../lib/storage';
-import { InlineNotice, Segmented } from '../components/ui';
+import { Segmented } from '../components/ui';
 
 interface ImageItem {
   id: string;
@@ -133,7 +132,7 @@ export default function ImagesToPdfPage() {
       return;
     }
     const cleanMargin = Math.max(0, Math.min(40, Number.isFinite(marginMm) ? marginMm : 0));
-    app.showBusy('正在将图片合成 PDF…', `准备处理 ${items.length} 张图片（透明区域自动铺白）`);
+    app.showBusy('正在将图片合成 PDF…', `准备处理 ${items.length} 张图片`);
     try {
       const prepared = await prepareImageFiles(
         items.map((item) => item.file),
@@ -168,16 +167,11 @@ export default function ImagesToPdfPage() {
 
   return (
     <div className="tool-page images-page">
-      <InlineNotice tone="offline" icon={<Images size={18} />}>
-        <b>全部在手机本地处理</b>
-        <p>支持 JPG、PNG、WebP、BMP、GIF（GIF 取首帧）。透明通道会铺白底，多张图片按下方顺序合并；每张图片单独占一页。</p>
-      </InlineNotice>
-
       {!items.length ? (
         <button type="button" className="upload-zone" onClick={pickImages}>
           <span className="upload-icon"><ImagePlus size={30} /></span>
-          <b>选择图片，开始合成 PDF</b>
-          <p>可一次多选；自动按选择顺序排好，之后还能上移 / 下移 / 删除。</p>
+          <b>选择图片</b>
+          <p>可多选，每张图片占一页。</p>
           <span className="upload-button-look"><FilePlus2 size={18} />从手机选择图片</span>
         </button>
       ) : (
@@ -205,7 +199,7 @@ export default function ImagesToPdfPage() {
           </div>
 
           <section className="option-card card">
-            <div className="option-heading"><b>页面设置</b><span>所有图片使用同一套页面规则</span></div>
+            <div className="option-heading"><b>页面设置</b><span>应用到全部图片</span></div>
             <div className="option-field">
               <label>纸张与尺寸</label>
               <Segmented value={mode} options={PAGE_MODES} onChange={(value) => { setMode(value); invalidateResult(); }} ariaLabel="PDF 页面模式" />
@@ -230,7 +224,7 @@ export default function ImagesToPdfPage() {
                 </div>
               </div>
             </div>
-            <p className="option-note">“原图尺寸”按 96 dpi 将像素换算为 PDF 点；A4 模式会等比缩放并居中，不裁切图片。</p>
+            <p className="option-note">A4 模式下图片等比缩放并居中。</p>
             <ExportNameField value={outputName} onChange={setOutputName} />
             <button type="button" className="btn btn-primary btn-block" onClick={generate}>
               <FileText size={19} />生成 PDF（{items.length} 页 · {PAGE_MODE_LABELS[mode]}）
@@ -243,7 +237,7 @@ export default function ImagesToPdfPage() {
         <section className="result-card card success">
           <div className="result-head">
             <span className="result-icon"><CheckCircle2 size={24} /></span>
-            <div><span className="eyebrow">READY</span><b>PDF 已在本地生成</b></div>
+            <div><span className="eyebrow">READY</span><b>PDF 已生成</b></div>
           </div>
           <div className="result-file-row">
             <span className="file-badge pdf">PDF</span>
@@ -256,12 +250,12 @@ export default function ImagesToPdfPage() {
             }}><BookOpen size={18} />在阅读器打开</button>
             <ArtifactButtons name={result.name} bytes={result.bytes} mime="application/pdf" />
           </div>
-          <p className="result-tip">保存位置：手机 <b>Download/PDFStudio/</b>，也可直接分享给其他 App。</p>
+          <p className="result-tip">保存到 Download/PDFStudio/。</p>
         </section>
       ) : null}
 
       {items.length ? (
-        <div className="sticky-action-note"><X size={14} />调整顺序或删除图片后，需要重新点击“生成 PDF”。</div>
+        <div className="sticky-action-note"><X size={14} />调整图片后请重新生成 PDF。</div>
       ) : null}
     </div>
   );
